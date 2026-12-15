@@ -1,0 +1,56 @@
+import * as L from "lucide-react";
+import type { LucideIcon, LucideProps } from "lucide-react";
+
+/** Lucide icons with the mockup's defaults (17px, 1.75 stroke). Works in server and client components. */
+const make = (Icon: LucideIcon) => {
+  const C = (p: LucideProps) => <Icon size={17} strokeWidth={1.75} aria-hidden {...p} />;
+  C.displayName = Icon.displayName;
+  return C;
+};
+
+export const ArrowLeft = make(L.ArrowLeft);
+export const ArrowRight = make(L.ArrowRight);
+export const ArrowUp = make(L.ArrowUp);
+export const ArrowUpRight = make(L.ArrowUpRight);
+export const Bot = make(L.Bot);
+export const CalendarDays = make(L.CalendarDays);
+export const Check = make(L.Check);
+export const ChevronDown = make(L.ChevronDown);
+export const ChevronLeft = make(L.ChevronLeft);
+export const ChevronRight = make(L.ChevronRight);
+export const Circle = make(L.Circle);
+export const CircleCheck = make(L.CircleCheck);
+export const CircleHelp = make(L.CircleHelp);
+export const CirclePlay = make(L.CirclePlay);
+export const CircleUserRound = make(L.CircleUserRound);
+export const Download = make(L.Download);
+export const Ellipsis = make(L.Ellipsis);
+export const FileText = make(L.FileText);
+export const FileUp = make(L.FileUp);
+export const Folder = make(L.Folder);
+export const History = make(L.History);
+export const House = make(L.House);
+export const LayoutGrid = make(L.LayoutGrid);
+export const List = make(L.List);
+export const LogOut = make(L.LogOut);
+export const Mail = make(L.Mail);
+export const Maximize2 = make(L.Maximize2);
+export const MessageCircle = make(L.MessageCircle);
+export const NotebookTabs = make(L.NotebookTabs);
+export const Package = make(L.Package);
+export const Paperclip = make(L.Paperclip);
+export const PanelLeftClose = make(L.PanelLeftClose);
+export const Pencil = make(L.Pencil);
+export const Pin = make(L.Pin);
+export const Plus = make(L.Plus);
+export const RefreshCw = make(L.RefreshCw);
+export const RotateCcw = make(L.RotateCcw);
+export const Search = make(L.Search);
+export const Settings = make(L.Settings);
+export const Settings2 = make(L.Settings2);
+export const SlidersHorizontal = make(L.SlidersHorizontal);
+export const SquarePen = make(L.SquarePen);
+export const Upload = make(L.Upload);
+export const X = make(L.X);
+export const ZoomIn = make(L.ZoomIn);
+export const ZoomOut = make(L.ZoomOut);

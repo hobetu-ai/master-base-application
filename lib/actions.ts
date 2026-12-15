@@ -1,0 +1,424 @@
+"use server";
+
+import { and, desc, eq, ilike, isNotNull, or, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { db } from "@/db";
+import * as s from "@/db/schema";
+import { seed } from "@/db/seed-data";
+import { editOutput, type Reply, readDocument, readOrder, replyFrom, routeOf, titleFrom } from "./departments";
+import { SECTIONS } from "./settings-config";
+
+/*
+ * Server actions for the demo. There is no auth in this MVP: every action acts as the
+ * seeded current member. Add a session check here before exposing the app publicly.
+ */
+
+const refreshAll = () => revalidatePath("/", "layout");
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function log(source: string, message: string) {
+  await db.insert(s.activity).values({ source, message });
+}
+
+/* ───────────────────────── Decisions ───────────────────────── */
+
+export async function resolveDecision(decisionId: number, choice: string) {
+  const [d] = await db.select().from(s.decisions).where(eq(s.decisions.id, decisionId)).limit(1);
+  if (!d || d.resolution) return;
+  if (choice !== d.optionA && choice !== d.optionB) throw new Error("Opción no válida");
+
+  await db.transaction(async (tx) => {
+    await tx.update(s.decisions).set({ resolution: choice, resolvedAt: new Date() }).where(eq(s.decisions.id, d.id));
+
+    switch (d.effect) {
+      case "delivery_address":
+        await tx
+          .update(s.orders)
+          .set({ deliveryAddress: choice, status: "preparado" })
+          .where(eq(s.orders.id, d.recordId));
+        break;
+      case "line_material":
+        await tx
+          .update(s.orderLines)
+          .set({ designation: `Junta 40 mm / ${choice}`, highlight: false })
+          .where(eq(s.orderLines.orderId, d.recordId));
+        await tx.update(s.orders).set({ status: "preparado" }).where(eq(s.orders.id, d.recordId));
+        break;
+      case "tender":
+        await tx
+          .update(s.tenders)
+          .set({ status: choice === "Descartar" ? "descartada" : "gestionada" })
+          .where(eq(s.tenders.id, d.recordId));
+        break;
+    }
+
+    // Obe confirms in the conversation where it asked.
+    const [session] = await tx.select().from(s.sessions).where(eq(s.sessions.decisionId, d.id));
+    if (session) {
+      await tx.insert(s.messages).values({
+        sessionId: session.id,
+        author: "agent",
+        kind: "resolution",
+        body: `He resuelto el caso «${d.title}». Tu elección fue «${choice}».`,
+        linkLabel: "Ver registro",
+        linkHref: d.recordHref,
+      });
+      await tx.update(s.sessions).set({ updatedAt: new Date() }).where(eq(s.sessions.id, session.id));
+    }
+  });
+
+  const [app] = await db.select().from(s.apps).where(eq(s.apps.id, d.appId));
+  await log(app?.name ?? "Obe", `${d.title}: ${choice}.`);
+  refreshAll();
+}
+
+/* ───────────────────────── Obe ───────────────────────── */
+
+/** A document from the composer: its name, type and size, and a small preview when it is an image. */
+function upload(f: s.MessageFile | null | undefined): s.MessageFile | null {
+  if (!f || typeof f.name !== "string" || !f.name.trim()) return null;
+  const thumb =
+    typeof f.thumb === "string" && f.thumb.length < 700_000 && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f.thumb)
+      ? f.thumb
+      : undefined;
+  return {
+    name: f.name.trim().slice(0, 120),
+    type: String(f.type ?? "").slice(0, 80),
+    size: Math.max(0, Math.round(Number(f.size) || 0)),
+    ...(thumb && { thumb }),
+  };
+}
+
+/**
+ * Send a message to Obe. Without `sessionId` it starts a conversation: in `app`'s folder when it is
+ * written from a mini-app's side panel, otherwise in General until Obe recognises the department and
+ * files it there. `path` is the screen the panel sits on, so the department can act on that record.
+ *
+ * A message can carry a document. A department that reads documents runs its whole process on it
+ * and answers with the file it made (the order's TXT), which the chat shows and lets you edit. Later
+ * messages in that conversation act on that record, as if its screen were open.
+ */
+export async function sendMessage(input: {
+  sessionId: number | null;
+  app?: string;
+  text: string;
+  path?: string | null;
+  file?: s.MessageFile | null;
+}): Promise<{ sessionId: number | null }> {
+  const body = input.text.trim().slice(0, 2000);
+  const file = upload(input.file);
+  if (!body && !file) return { sessionId: input.sessionId };
+
+  const apps = await db.select().from(s.apps);
+  let session = input.sessionId
+    ? (await db.select().from(s.sessions).where(eq(s.sessions.id, input.sessionId)).limit(1))[0]
+    : undefined;
+  if (input.sessionId && !session) throw new Error("Conversación no encontrada");
+  const fresh = !session;
+  if (!session) {
+    const home = apps.find((a) => a.slug === input.app);
+    [session] = await db
+      .insert(s.sessions)
+      .values({ appId: home?.id ?? null, title: titleFrom(body || file!.name) })
+      .returning();
+  }
+
+  await db.insert(s.messages).values({ sessionId: session.id, author: "user", body, file });
+
+  // Obe files a General conversation as soon as it is clearly about a department.
+  if (!session.appId && !session.decisionId) {
+    const dept = apps.find((a) => a.slug === routeOf(body, !!file));
+    if (dept) {
+      await db.update(s.sessions).set({ appId: dept.id }).where(eq(s.sessions.id, session.id));
+      await db.insert(s.messages).values({ sessionId: session.id, author: "agent", kind: "route", body: dept.name });
+      session = { ...session, appId: dept.id };
+    }
+  }
+
+  await sleep(file ? 1600 : 700); // a beat of "thinking" (or reading) so the reply feels real
+
+  const dept = apps.find((a) => a.id === session.appId);
+  let reply: Reply;
+  let output: s.MessageOutput | null = null;
+  if (session.decisionId) {
+    const [d] = await db.select().from(s.decisions).where(eq(s.decisions.id, session.decisionId));
+    const [{ n }] = await db
+      .select({ n: sql<number>`count(*)` })
+      .from(s.messages)
+      .where(and(eq(s.messages.sessionId, session.id), eq(s.messages.author, "user")));
+    reply = d?.resolution
+      ? { body: `Este caso ya está resuelto: «${d.resolution}».`, linkLabel: "Ver registro", linkHref: d.recordHref }
+      : Number(n) <= 1 && d?.followUp
+        ? { body: d.followUp }
+        : { body: "Cuando elijas una opción, actualizo el registro y te lo confirmo aquí." };
+  } else if (file) {
+    const read = await readDocument(dept?.slug ?? null, file.name);
+    if (read) {
+      reply = read.reply;
+      output = read.output;
+      if (fresh) await db.update(s.sessions).set({ title: read.title }).where(eq(s.sessions.id, session.id));
+    } else {
+      reply = {
+        body: `He guardado «${file.name}», pero en ${dept?.name ?? "esta conversación"} no leo documentos. Suéltalo en una conversación nueva y lo paso a Pedidos.`,
+        linkLabel: "Nueva conversación",
+        linkHref: "/obe",
+      };
+    }
+  } else {
+    reply = await replyFrom(dept?.slug ?? null, { text: body, path: await screenOf(session.id, input.path ?? null) });
+  }
+
+  await db.insert(s.messages).values({ sessionId: session.id, author: "agent", ...reply, output });
+  await db.update(s.sessions).set({ updatedAt: new Date() }).where(eq(s.sessions.id, session.id));
+  refreshAll();
+  return { sessionId: session.id };
+}
+
+/**
+ * The screen a message acts on. A conversation that made a file (an order read in the chat) acts on
+ * that record, unless the side panel sits on another record of the same app.
+ */
+async function screenOf(sessionId: number, path: string | null) {
+  const [last] = await db
+    .select({ output: s.messages.output })
+    .from(s.messages)
+    .where(and(eq(s.messages.sessionId, sessionId), isNotNull(s.messages.output)))
+    .orderBy(desc(s.messages.id))
+    .limit(1);
+  if (!last?.output) return path;
+  const { app, record } = last.output;
+  return path?.match(new RegExp(`^/apps/${app}/\\d+`)) ? path : `/apps/${app}/${record}/exportar`;
+}
+
+/** The file in a chat card, edited by hand: the department applies it to the record and says what changed. */
+export async function saveOutput(input: { sessionId: number; app: string; record: string; text: string }) {
+  const [session] = await db.select().from(s.sessions).where(eq(s.sessions.id, input.sessionId)).limit(1);
+  if (!session) throw new Error("Conversación no encontrada");
+  const reply = await editOutput({ app: input.app, record: input.record }, input.text.slice(0, 8000));
+  await db.insert(s.messages).values({ sessionId: session.id, author: "agent", ...reply });
+  await db.update(s.sessions).set({ updatedAt: new Date() }).where(eq(s.sessions.id, session.id));
+  const [app] = await db.select().from(s.apps).where(eq(s.apps.slug, input.app));
+  // "Hecho. Pedido 4591: destino «…»." → "Pedido 4591: destino «…»." in the activity log.
+  const changed = reply.body.match(/^Hecho\. (.+?\.)(?: No he cambiado|$)/)?.[1];
+  if (changed) await log(app?.name ?? "Obe", `${changed} Editado a mano en el chat.`);
+  refreshAll();
+}
+
+/* ───────────────────────── Home ───────────────────────── */
+
+export async function addTask(title: string) {
+  const t = title.trim().slice(0, 200);
+  if (!t) return;
+  await db.insert(s.tasks).values({ title: t });
+  refreshAll();
+}
+
+export async function completeTask(id: number) {
+  await db.update(s.tasks).set({ done: true }).where(eq(s.tasks.id, id));
+  refreshAll();
+}
+
+export async function archiveEntry(id: number) {
+  await db.update(s.inboxItems).set({ archived: true, showOnHome: false }).where(eq(s.inboxItems.id, id));
+  refreshAll();
+}
+
+/* ───────────────────────── Apps ───────────────────────── */
+
+export async function updateRoutine(appId: number, patch: { paused?: boolean; time?: string; days?: string }) {
+  await db
+    .update(s.apps)
+    .set({
+      ...(patch.paused !== undefined && { routinePaused: patch.paused }),
+      ...(patch.time && { routineTime: patch.time }),
+      ...(patch.days && { routineDays: patch.days }),
+    })
+    .where(eq(s.apps.id, appId));
+  refreshAll();
+}
+
+/** "Revisar datos": correct where the order goes. The export step reads it back. */
+export async function updateOrderDestination(orderId: number, address: string) {
+  const v = address.trim().slice(0, 80);
+  if (!v) return;
+  await db.update(s.orders).set({ deliveryAddress: v }).where(eq(s.orders.id, orderId));
+  refreshAll();
+}
+
+export async function updateOrderLine(lineId: number, designation: string) {
+  const v = designation.trim().slice(0, 45);
+  if (!v) return;
+  await db.update(s.orderLines).set({ designation: v, highlight: false }).where(eq(s.orderLines.id, lineId));
+  refreshAll();
+}
+
+/** "Subir pedido" and "Buscar anuncios": simulate the agent processing a new document. */
+export async function simulateUpload(appSlug: string, fileName: string): Promise<{ href?: string; message: string }> {
+  await sleep(1400);
+
+  if (appSlug === "pedidos") {
+    const { number, customer } = await readOrder(fileName);
+    refreshAll();
+    return { href: `/apps/pedidos/${number}`, message: `Pedido ${number} de ${customer.name} leído. Revisa los datos.` };
+  }
+
+  await log("Oportunidades", "Búsqueda manual de anuncios sin resultados nuevos.");
+  refreshAll();
+  return { message: "No hay anuncios nuevos desde la última búsqueda de las 07:30." };
+}
+
+/* ───────────────────────── Agents ───────────────────────── */
+
+type AgentPatch = Partial<
+  Pick<s.Agent, "instructions" | "skillEnabled" | "visibility" | "helpRule" | "templateEnabled" | "autonomy">
+>;
+
+export async function updateAgent(agentId: number, patch: AgentPatch) {
+  await db.update(s.agents).set(patch).where(eq(s.agents.id, agentId));
+  refreshAll();
+}
+
+/* ───────────────────────── Settings ───────────────────────── */
+
+export async function setSetting(key: string, value: string | boolean) {
+  await db
+    .insert(s.settings)
+    .values({ key, value })
+    .onConflictDoUpdate({ target: s.settings.key, set: { value, updatedAt: new Date() } });
+  refreshAll();
+}
+
+export async function updateConnection(
+  id: number,
+  patch: Partial<Pick<typeof s.connections.$inferSelect, "connected" | "permission" | "toolEnabled">>,
+) {
+  await db.update(s.connections).set(patch).where(eq(s.connections.id, id));
+  refreshAll();
+}
+
+export async function addMemory(body: string) {
+  if (body.trim()) await db.insert(s.memories).values({ body: body.trim().slice(0, 200) });
+  refreshAll();
+}
+
+export async function removeMemory(id: number) {
+  await db.delete(s.memories).where(eq(s.memories.id, id));
+  refreshAll();
+}
+
+export async function addVariable(name: string) {
+  const v = name.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_").slice(0, 40);
+  if (v) await db.insert(s.variables).values({ name: v });
+  refreshAll();
+}
+
+export async function removeVariable(id: number) {
+  await db.delete(s.variables).where(eq(s.variables.id, id));
+  refreshAll();
+}
+
+export async function addArea(name: string) {
+  if (name.trim()) await db.insert(s.areas).values({ name: name.trim().slice(0, 60), owner: "Iñigo Eraña" });
+  refreshAll();
+}
+
+export async function setAreaOwner(id: number, owner: string) {
+  await db.update(s.areas).set({ owner }).where(eq(s.areas.id, id));
+  refreshAll();
+}
+
+export async function inviteMember(email: string) {
+  const e = email.trim().slice(0, 120);
+  if (!e) return;
+  await db.insert(s.members).values({ name: e, email: e, invited: true });
+  refreshAll();
+}
+
+export async function setMemberRole(id: number, role: string) {
+  await db.update(s.members).set({ role }).where(eq(s.members.id, id));
+  refreshAll();
+}
+
+export async function resetDemo() {
+  await seed(db);
+  refreshAll();
+}
+
+/* ───────────────────────── Search (⌘K) ───────────────────────── */
+
+export type SearchResult = { kind: string; label: string; href: string };
+
+export async function searchEverything(query: string): Promise<SearchResult[]> {
+  const q = query.trim();
+  const like = `%${q}%`;
+  const [apps, sessions] = await Promise.all([
+    db.select().from(s.apps).orderBy(s.apps.sort),
+    db
+      .select()
+      .from(s.sessions)
+      .where(q ? ilike(s.sessions.title, like) : undefined)
+      .orderBy(desc(s.sessions.updatedAt))
+      .limit(5),
+  ]);
+  const match = (t: string) => t.toLowerCase().includes(q.toLowerCase());
+
+  const results: SearchResult[] = [
+    ...(match("Obe") ? [{ kind: "Agente", label: "Obe", href: "/obe" }] : []),
+    ...apps.filter((a) => match(a.name)).map((a) => ({ kind: "App", label: a.name, href: `/apps/${a.slug}` })),
+    ...sessions.map((x) => ({ kind: "Conversación", label: x.title, href: `/obe/${x.id}` })),
+  ];
+
+  const decisions = await db
+    .select()
+    .from(s.decisions)
+    .where(q ? or(ilike(s.decisions.title, like), ilike(s.decisions.counterparty, like)) : undefined)
+    .limit(6);
+  results.push(
+    ...decisions.map((d) => ({ kind: "Registro", label: `${d.title} / ${d.counterparty}`, href: d.recordHref })),
+  );
+
+  if (q.length >= 2) {
+    const [orders, tenders] = await Promise.all([
+      db
+        .select({ number: s.orders.number, customer: s.customers.name })
+        .from(s.orders)
+        .innerJoin(s.customers, eq(s.orders.customerId, s.customers.id))
+        .where(or(sql`${s.orders.number}::text like ${like}`, ilike(s.customers.name, like)))
+        .orderBy(desc(s.orders.loadedAt))
+        .limit(5),
+      db
+        .select()
+        .from(s.tenders)
+        .where(or(sql`${s.tenders.code}::text like ${like}`, ilike(s.tenders.title, like), ilike(s.tenders.entity, like)))
+        .limit(4),
+    ]);
+    results.push(
+      ...orders.map((o) => ({ kind: "Pedido", label: `#${o.number} / ${o.customer}`, href: `/apps/pedidos/${o.number}` })),
+      ...tenders.map((t) => ({ kind: "Licitación", label: `EXP-${t.code} / ${t.title}`, href: `/apps/oportunidades/${t.code}` })),
+      ...SECTIONS.filter((x) => match(x.label)).map((x) => ({ kind: "Ajustes", label: x.label, href: `/ajustes/${x.key}` })),
+    );
+  }
+
+  // De-duplicate by href, keep the first label.
+  return [...new Map(results.map((r) => [r.href, r])).values()].slice(0, 14);
+}
+
+/* ───────────────────────── Field setters for settings controls ───────────────────────── */
+
+const AGENT_FIELDS = ["instructions", "visibility", "helpRule", "autonomy", "skillEnabled", "templateEnabled"] as const;
+type AgentField = (typeof AGENT_FIELDS)[number];
+
+export async function setAgentField(agentId: number, field: AgentField, value: string | boolean) {
+  if (!AGENT_FIELDS.includes(field)) throw new Error("Campo no válido");
+  await updateAgent(agentId, { [field]: value } as AgentPatch);
+}
+
+export async function setRoutineField(appId: number, field: "time" | "days", value: string) {
+  if (field !== "time" && field !== "days") throw new Error("Campo no válido");
+  await updateRoutine(appId, { [field]: value });
+}
+
+export async function setConnectionField(id: number, field: "permission" | "toolEnabled", value: string | boolean) {
+  if (field !== "permission" && field !== "toolEnabled") throw new Error("Campo no válido");
+  await updateConnection(id, { [field]: value });
+}

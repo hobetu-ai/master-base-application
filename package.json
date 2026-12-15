@@ -1,0 +1,37 @@
+{
+  "name": "obe-base",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3220",
+    "build": "next build",
+    "start": "next start -p 3220",
+    "lint": "eslint",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:push": "drizzle-kit push --force",
+    "db:seed": "tsx --env-file=.env.local db/seed.ts",
+    "db:studio": "drizzle-kit studio",
+    "setup": "test -f .env.local || cp .env.example .env.local; npm run db:up && npm run db:push && npm run db:seed"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "lucide-react": "^1.92.0",
+    "next": "16.5.1",
+    "postgres": "^4.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "dotenv": "^18.0.10",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5"
+  }
+}
