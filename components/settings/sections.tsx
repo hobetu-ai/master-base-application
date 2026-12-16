@@ -12,10 +12,8 @@ import {
   setAreaOwner,
   setConnectionField,
   setMemberRole,
-  setRoutineField,
   setSetting,
   updateConnection,
-  updateRoutine,
 } from "@/lib/actions";
 import {
   getActivity,
@@ -97,37 +95,8 @@ function Preferencias({ s }: { s: Settings }) {
         />
         <SelectControl title="Tema" options={["Claro", "Oscuro", "Sistema"]} value={str(s, "tema")} action={set("tema")} />
       </Box>
-      <Box title="Obe vigía">
-        <SwitchControl
-          title="Revisar mis pendientes"
-          desc="Obe revisa recordatorios, aprobaciones y agenda. Solo te avisa si algo requiere atención."
-          value={bool(s, "vigia")}
-          action={set("vigia")}
-        />
-        <Fold title="Ajustar horario y avisos">
-          <SelectControl title="Cada cuánto mira" options={["30 min", "15 min", "60 min"]} value={str(s, "freq")} action={set("freq")} />
-          <FieldControl title="Desde las" type="time" value={str(s, "desde")} action={set("desde")} />
-          <FieldControl title="Hasta las" type="time" value={str(s, "hasta")} action={set("hasta")} />
-          <SwitchControl title="Solo días laborables" value={bool(s, "labor")} action={set("labor")} />
-          <SwitchControl title="Solo lo urgente" value={bool(s, "urg")} action={set("urg")} />
-          <SelectControl title="Zona horaria" options={["Europa / Madrid", "UTC"]} value={str(s, "tz")} action={set("tz")} />
-          <FieldControl title="Avisos como máximo al día" value={str(s, "max")} action={set("max")} />
-        </Fold>
-      </Box>
       <Box title="Avisos en el móvil">
         <SwitchControl title="Recibir avisos" desc="Decisiones y recordatorios importantes." value={bool(s, "push")} action={set("push")} />
-      </Box>
-      <Box title="Accesos rápidos">
-        <Pref title="Agentes" desc="Instrucciones, apps y rutinas">
-          <Link href="/ajustes/agentes/obe" className="basic">
-            Configurar
-          </Link>
-        </Pref>
-        <Pref title="Memoria" desc="Qué recuerda obe sobre ti">
-          <Link href="/ajustes/memoria" className="basic">
-            Revisar
-          </Link>
-        </Pref>
       </Box>
     </>
   );
@@ -559,36 +528,8 @@ function Desarrolladores() {
 
 async function AgentConfig({ slug, s }: { slug: string; s: Settings }) {
   const [agent, apps, connections, systems] = await Promise.all([getAgent(slug), getApps(), getConnections(), getSystems()]);
-  // A department's routine: when its bot runs on its own, and a fold to change it.
-  const routine = (app: (typeof apps)[number]) => (
-    <div key={app.id}>
-      <Pref
-        title={`Obe · ${app.name}`}
-        desc={`${app.routineName} a las ${app.routineTime} / ${app.routinePaused ? "En pausa" : app.routineDays}`}
-      >
-        <ActionButton
-          action={updateRoutine.bind(null, app.id, { paused: !app.routinePaused })}
-          flash={app.routinePaused ? "Rutina reanudada" : "Rutina en pausa"}
-        >
-          {app.routinePaused ? "Reanudar" : "Pausar"}
-        </ActionButton>
-      </Pref>
-      <Fold title={`Editar la rutina de ${app.name}`}>
-        <FieldControl
-          title="Hora de ejecución"
-          type="time"
-          value={app.routineTime}
-          action={setRoutineField.bind(null, app.id, "time")}
-        />
-        <SelectControl
-          title="Frecuencia"
-          options={["Cada día", "De lunes a viernes", "Cada lunes"]}
-          value={app.routineDays}
-          action={setRoutineField.bind(null, app.id, "days")}
-        />
-      </Fold>
-    </div>
-  );
+  // The bots behind Obe, by kind. Their routines are Vigía bots, set up only in Obe's chat.
+  const bot = (app: (typeof apps)[number]) => <Pref key={app.id} title={`Obe · ${app.name}`} desc={app.description} />;
   if (!agent) return <p className="empty">Agente no encontrado.</p>;
 
   return (
@@ -631,9 +572,9 @@ async function AgentConfig({ slug, s }: { slug: string; s: Settings }) {
           </Link>
         </Pref>
       </Box>
-      <Box title="Bots de proceso">{apps.filter((a) => a.kind === "proceso").map(routine)}</Box>
+      <Box title="Bots de proceso">{apps.filter((a) => a.kind === "proceso").map(bot)}</Box>
       <Box title="Bots de sistema">
-        {apps.filter((a) => a.kind === "sistema").map(routine)}
+        {apps.filter((a) => a.kind === "sistema").map(bot)}
         {systems.map((name) => (
           <Pref key={name} title={`Obe · ${name}`} desc="Escribe en el sistema lo que decides en Inicio" />
         ))}
@@ -712,9 +653,6 @@ export async function SettingsPage({ section, agentSlug }: { section: string; ag
       </div>
       <p className="muted">{meta?.hint}</p>
       {body}
-      <p className="label" style={{ marginTop: 24 }}>
-        Vista de prueba. Los cambios se guardan en la base de datos de la demo.
-      </p>
     </section>
   );
 }

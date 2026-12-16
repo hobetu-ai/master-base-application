@@ -41,7 +41,7 @@ export type SectionKey =
 export type Section = { key: SectionKey; label: string; hint: string; icon: LucideIcon; group: string };
 
 export const SECTIONS: Section[] = [
-  { key: "preferencias", label: "Preferencias", hint: "Idioma, tema, apariencia, Obe vigía, horario y avisos en el móvil", icon: Palette, group: "Personal" },
+  { key: "preferencias", label: "Preferencias", hint: "Idioma, tema y avisos en el móvil", icon: Palette, group: "Personal" },
   { key: "conexiones", label: "Conexiones", hint: "Gmail, Google Drive, calendario, correo, Excel, permisos y herramientas", icon: Plug, group: "Personal" },
   { key: "privacidad", label: "Datos y privacidad", hint: "Descarga y eliminación de datos personales", icon: ShieldCheck, group: "Personal" },
   { key: "personas", label: "Personas", hint: "Miembros, invitaciones y acceso", icon: Users, group: "Empresa" },
@@ -49,7 +49,7 @@ export const SECTIONS: Section[] = [
   { key: "costes", label: "Costes", hint: "Consumo, chats y automatizaciones", icon: Receipt, group: "Empresa" },
   { key: "agentes-plataforma", label: "Agentes de plataforma", hint: "Plantillas del operador", icon: Bot, group: "Plataforma" },
   { key: "modelos", label: "Modelos de IA", hint: "Modelo por defecto, suscripciones, idioma y límites", icon: Cpu, group: "Avanzado" },
-  { key: "agentes", label: "Agentes", hint: "Apps, rutinas, instrucciones y permisos", icon: Bot, group: "Avanzado" },
+  { key: "agentes", label: "Agentes", hint: "Apps, instrucciones y permisos", icon: Bot, group: "Avanzado" },
   { key: "habilidades", label: "Habilidades", hint: "Procedimientos y habilidades compartidas", icon: Sparkles, group: "Avanzado" },
   { key: "memoria", label: "Memoria", hint: "Recuerdos y autonomía", icon: Brain, group: "Avanzado" },
   { key: "variables", label: "Variables", hint: "Valores para las automatizaciones", icon: Variable, group: "Avanzado" },
@@ -85,14 +85,6 @@ export const DEFAULT_SETTINGS = {
   empresa: "Empresa de ejemplo",
   idioma: "Español",
   tema: "Claro",
-  vigia: true,
-  freq: "30 min",
-  desde: "08:00",
-  hasta: "19:00",
-  labor: true,
-  urg: true,
-  tz: "Europa / Madrid",
-  max: "3",
   push: false,
   periodo: "Este mes",
   zona: "Personal",

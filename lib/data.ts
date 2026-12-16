@@ -8,6 +8,7 @@ import * as s from "@/db/schema";
 import { eur } from "./format";
 import { orderTxt } from "./order-txt";
 import { DEFAULT_SETTINGS, type Settings } from "./settings-config";
+import { STATUS_LABEL } from "./vigia";
 
 /** Every read happens at request time (Cache Components treats DB IO as dynamic). */
 const ready = () => connection();
@@ -64,6 +65,9 @@ export const getApps = cache(async () => {
 
 export type AppWithPending = Awaited<ReturnType<typeof getApps>>[number];
 
+/** How a bot is named after "Obe · ": every Vigía bot (a routine) speaks as Vigía. */
+export const botLabel = (app: { kind: string; name: string }) => (app.kind === "vigia" ? "Vigía" : app.name);
+
 export const getApp = cache(async (slug: string) => {
   const apps = await getApps();
   return apps.find((a) => a.slug === slug) ?? null;
@@ -71,7 +75,8 @@ export const getApp = cache(async (slug: string) => {
 
 export async function getSidebar() {
   const [apps, obe] = await Promise.all([getApps(), getObe()]);
-  return { apps, obe };
+  // Vigía bots have no screens.
+  return { apps: apps.filter((a) => a.kind !== "vigia"), obe };
 }
 
 /* ───────────────────────── Decisions ───────────────────────── */
@@ -126,13 +131,13 @@ export async function getSession(id: number) {
     .limit(1);
   if (!row) return null;
   const also = row.session.alsoIn.length
-    ? await db.select({ name: s.apps.name }).from(s.apps).where(inArray(s.apps.id, row.session.alsoIn))
+    ? await db.select({ name: s.apps.name, kind: s.apps.kind }).from(s.apps).where(inArray(s.apps.id, row.session.alsoIn))
     : [];
   return {
     ...row.session,
     app: row.app,
-    /** Every department it is filed in, first one first. */
-    departments: [row.app?.name, ...also.map((a) => a.name)].filter((n): n is string => !!n),
+    /** Every bot it is filed in, first one first ("Vigía" once for any number of routines). */
+    departments: [...new Set([row.app, ...also].filter((a): a is { name: string; kind: string } => !!a).map(botLabel))],
     decision: row.decision,
     messages: await getMessages(id),
   };
@@ -163,17 +168,64 @@ export async function getMessages(sessionId: number) {
   return Promise.all(rows.map(async (m) => ({ ...m, card: m.output ? await outputCard(m.output) : null })));
 }
 
+/** The file a department made in the chat (an order's TXT). */
+export type FileCard = {
+  type: "file";
+  app: string;
+  record: string;
+  appName: string;
+  fileName: string;
+  title: string;
+  text: string;
+  download: string;
+  label: string;
+  open: string;
+  note: string | null;
+};
+
+/** A Vigía bot's routine, as its card in the chat shows it. */
+export type RoutineCardData = {
+  type: "routine";
+  id: number;
+  name: string;
+  description: string;
+  when: string;
+  /** "Obe · Correos": the bots the routine hands its work to. */
+  wakes: string[];
+  status: string;
+  statusLabel: string;
+};
+
+export type OutputCard = FileCard | RoutineCardData;
+
 /**
- * The file a department made in the chat, read from the database on every render: what the chat
- * shows is always what the download gives, after edits here or in the mini-app.
- * A department whose process ends in a file adds its case here.
+ * What a department made in the chat, read from the database on every render: what the chat
+ * shows is always what the download gives, after edits here or in the mini-app. A routine's card
+ * always shows its current state. A department whose process ends in a file adds its case here.
  */
-export async function outputCard({ app, record }: s.MessageOutput) {
+export async function outputCard({ app, record }: s.MessageOutput): Promise<OutputCard | null> {
   switch (app) {
+    case "vigia": {
+      const apps = await db.select().from(s.apps);
+      const bot = apps.find((a) => a.id === Number(record));
+      if (!bot) return null;
+      const status = bot.routineStatus ?? "activa";
+      return {
+        type: "routine",
+        id: bot.id,
+        name: bot.name,
+        description: bot.description,
+        when: `${bot.routineDays} · ${bot.routineTime}`,
+        wakes: bot.wakes.map((slug) => apps.find((a) => a.slug === slug)?.name ?? slug).map((n) => `Obe · ${n}`),
+        status,
+        statusLabel: STATUS_LABEL[status] ?? status,
+      };
+    }
     case "pedidos": {
       const o = await getOrder(Number(record));
       if (!o) return null;
       return {
+        type: "file",
         app,
         record,
         appName: "Pedidos",
@@ -195,7 +247,6 @@ export async function outputCard({ app, record }: s.MessageOutput) {
   return null;
 }
 
-export type OutputCard = NonNullable<Awaited<ReturnType<typeof outputCard>>>;
 
 /* ───────────────────────── Home ───────────────────────── */
 

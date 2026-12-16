@@ -5,7 +5,7 @@
  * Every mini-app follows the same three entries:
  * - Inicio: the process, one step and one call to action per screen (input → review → export).
  * - Histórico: the table of everything the app has produced.
- * - Ajustes: the app's context (master data, routine).
+ * - Ajustes: the app's context (master data).
  */
 
 export type AppNavIcon = "start" | "history" | "settings" | "list" | "mail" | "meetings";

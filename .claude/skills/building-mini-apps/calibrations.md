@@ -57,3 +57,6 @@ Sources:
 | 40 | 12-16 | Testing | A change for one client stays in that client's demo; the base changes only when every demo should get it | Working with Santiago |
 | 41 | 12-16 | Testing | Cases start from emails, meetings or dates; a choice can be written to a system, signed by its bot | Step 1: Entradas, Salidas; building.md |
 | 42 | 12-16 | Testing | Departments that share a noun route on their qualifiers; Pedidos no longer routes on "cliente" | Obe and the bots: shared nouns |
+| 45 | 12-16 | Borja 2, Santiago | Vigía is a third kind of bot; every automation is a Vigía bot, and each routine created is its own bot | Obe and the bots: Vigía bots |
+| 46 | 12-16 | Borja 2, Santiago | Routines are created and changed in Obe's chat, never in Ajustes; Vigía leaves Preferencias, Agentes and the mini-app's Ajustes | Obe and the bots: Vigía bots |
+| 47 | 12-16 | Santiago | "Accesos rápidos" and the "Vista de prueba" note leave Ajustes | Mini-app screens: no explanatory text |

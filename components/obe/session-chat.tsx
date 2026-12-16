@@ -5,7 +5,7 @@ import { Conversation } from "../client/conversation";
 import { DecisionOptions } from "../client/decision-options";
 import { DraftReply } from "../client/draft-reply";
 import { ArrowUpRight, LayoutGrid } from "../icons";
-import { getObe, getSession } from "@/lib/data";
+import { botLabel, getObe, getSession } from "@/lib/data";
 
 /**
  * One conversation with Obe. When Obe opened it to ask for a decision, the options close it; when
@@ -26,7 +26,7 @@ export async function SessionChat({ id }: { id: number }) {
           <h2>{session.title}</h2>
           <small>{session.departments.length ? `Obe · ${session.departments.join(" · ")}` : "Obe · General"}</small>
         </div>
-        {session.app && (
+        {session.app && session.app.kind !== "vigia" && (
           <Link href={`/apps/${session.app.slug}`} className="basic">
             <LayoutGrid size={15} />
             {session.app.name}
@@ -36,7 +36,7 @@ export async function SessionChat({ id }: { id: number }) {
       <Conversation
         key={session.id}
         sessionId={session.id}
-        name={session.app ? `Obe · ${session.app.name}` : "Obe"}
+        name={session.app ? `Obe · ${botLabel(session.app)}` : "Obe"}
         messages={
           d && draft
             ? // The draft goes under the department's first message, the one that introduces it

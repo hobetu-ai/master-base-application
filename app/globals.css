@@ -2242,6 +2242,50 @@ body.resizing {
   font-size: 13px;
 }
 
+/* A Vigía bot's routine in the chat: the TXT card's frame, with its state */
+
+.routine dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 12px 14px;
+  font-size: 13.5px;
+}
+
+.routine dt {
+  color: var(--m);
+}
+
+.routine dd {
+  margin: 0;
+}
+
+.routine .state {
+  padding: 2px 9px;
+  border-radius: 20px;
+  background: #e7f6ee;
+  color: #1d7a4a;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.routine.borrador .state {
+  background: #ebe6ff;
+  color: #4a33c9;
+}
+
+.routine.pausada .state,
+.routine.borrada .state {
+  background: #f0eff4;
+  color: var(--m);
+}
+
+.routine.borrada dl {
+  opacity: 0.55;
+}
+
 /* ─────────────── Usage above Ajustes ─────────────── */
 
 nav a.usage {

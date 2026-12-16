@@ -4,14 +4,18 @@ import { NavLink } from "../client/nav-link";
 import { Folder, SquarePen } from "../icons";
 
 /**
- * Obe's conversations, like a chat app's history: one folder per department (mini-app), plus
- * General for conversations that are not about any of them yet. Obe files them itself; one about
- * two departments (an order and its email) shows in both folders.
+ * Obe's conversations, like a chat app's history: one folder per department (mini-app), one Vigía
+ * folder with a conversation per routine (each routine is its own Vigía bot), plus General for
+ * conversations that are not about any of them yet. Obe files them itself; one about two
+ * departments (an order and its email) shows in both folders.
  */
 export async function SessionList() {
   const [sessions, apps] = await Promise.all([getSessions(), getApps()]);
+  const inAny = (ids: number[]) => sessions.filter((x) => ids.some((id) => x.appId === id || x.alsoIn.includes(id)));
+  const vigia = apps.filter((a) => a.kind === "vigia").map((a) => a.id);
   const folders = [
-    ...apps.map((a) => ({ id: a.slug, title: a.name, items: sessions.filter((x) => x.appId === a.id || x.alsoIn.includes(a.id)) })),
+    ...apps.filter((a) => a.kind !== "vigia").map((a) => ({ id: a.slug, title: a.name, items: inAny([a.id]) })),
+    { id: "vigia", title: "Vigía", items: inAny(vigia) },
     { id: "general", title: "General", items: sessions.filter((x) => !x.appId) },
   ].filter((f) => f.items.length);
 

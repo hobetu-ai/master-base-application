@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import * as s from "@/db/schema";
 import { seed } from "@/db/seed-data";
-import { editOutput, type Reply, readDocument, readOrder, replyFrom, routeOf, routesOf, titleFrom } from "./departments";
+import { editOutput, type Reply, readDocument, readOrder, replyFrom, routeOf, routesOf, titleFrom, VIGIA, vigiaReply } from "./departments";
+import { goesToVigia, nextRun } from "./vigia";
 import { SECTIONS } from "./settings-config";
 
 /*
@@ -206,10 +207,23 @@ export async function sendMessage(input: {
 
   await db.insert(s.messages).values({ sessionId: session.id, author: "user", body, file });
 
+  // A message about a routine goes to Vigía alone: the departments it names are the bots the routine
+  // hands work to, not bots to ask. So does what is said about the routine in its own conversation,
+  // or in a department's conversation it was made in ("a las 8", "pausa"). See `goesToVigia`.
+  const routes = file ? [] : routesOf(body);
+  const homeId = session.appId;
+  const home = apps.find((a) => a.id === homeId);
+  const inVigia = session.alsoIn.some((id) => apps.find((a) => a.id === id)?.kind === VIGIA);
+  const routines = apps.filter((a) => a.kind === VIGIA && a.routineStatus !== "borrada").map((a) => a.name);
+  if (!file && !session.decisionId && goesToVigia({ text: body, routes, home: home?.kind ?? null, inVigia, routines })) {
+    await sleep(700);
+    return answerAsVigia(session, body, fresh);
+  }
+
   // Obe files the conversation under every department the message is about: a General one as soon
   // as it is clearly about one, and a filed one also under a second department it brings in (the
   // email behind an order). A document only files a General conversation, under the department that reads it.
-  const about = (file ? (session.appId ? [] : [routeOf(body, true)]) : routesOf(body))
+  const about = (file ? (session.appId ? [] : [routeOf(body, true)]) : routes)
     .map((slug) => apps.find((a) => a.slug === slug))
     .filter((a): a is s.App => !!a);
   const filedIn = [session.appId, ...session.alsoIn];
@@ -284,6 +298,57 @@ export async function sendMessage(input: {
 }
 
 /**
+ * Vigía's turn in a conversation: it files the conversation under the routine it is about (a new
+ * Vigía bot, when it creates one) and answers with the routine's card.
+ */
+async function answerAsVigia(session: s.Session, body: string, fresh: boolean) {
+  const { reply, output, bot } = await vigiaReply({ sessionId: session.id, text: body });
+  let { appId, alsoIn } = session;
+  if (bot && appId !== bot.id && !alsoIn.includes(bot.id)) {
+    const filed = appId !== null;
+    if (filed) alsoIn = [...alsoIn, bot.id];
+    else appId = bot.id;
+    await db.update(s.sessions).set({ appId, alsoIn }).where(eq(s.sessions.id, session.id));
+    await db
+      .insert(s.messages)
+      .values({ sessionId: session.id, author: "agent", kind: "route", body: filed ? "Vigía también" : "Vigía" });
+  }
+  if (fresh && bot) await db.update(s.sessions).set({ title: bot.name }).where(eq(s.sessions.id, session.id));
+  await db.insert(s.messages).values({
+    sessionId: session.id,
+    author: "agent",
+    department: alsoIn.length ? "Vigía" : null,
+    ...reply,
+    output,
+  });
+  await db.update(s.sessions).set({ updatedAt: new Date() }).where(eq(s.sessions.id, session.id));
+  refreshAll();
+  return { sessionId: session.id };
+}
+
+/** "Crear rutina" on a draft routine's card: the Vigía bot starts working. */
+export async function confirmRoutine(appId: number, sessionId: number) {
+  const [bot] = await db
+    .update(s.apps)
+    .set({ routineStatus: "activa" })
+    .where(and(eq(s.apps.id, appId), eq(s.apps.kind, VIGIA), eq(s.apps.routineStatus, "borrador")))
+    .returning();
+  if (!bot) return;
+  const [session] = await db.select().from(s.sessions).where(eq(s.sessions.id, sessionId));
+  const next = nextRun(bot.routineTime ?? "", bot.routineDays ?? "", new Date());
+  if (session) {
+    await db.insert(s.messages).values({
+      sessionId,
+      author: "agent",
+      department: session.alsoIn.length ? "Vigía" : null,
+      body: `Hecho: la rutina está en marcha.${next ? ` Se ejecuta por primera vez ${next}.` : ""}`,
+    });
+    await db.update(s.sessions).set({ updatedAt: new Date() }).where(eq(s.sessions.id, sessionId));
+  }
+  refreshAll();
+}
+
+/**
  * The screen a message acts on. A conversation that made a file (an order read in the chat) acts on
  * that record, unless the side panel sits on another record of the same app.
  */
@@ -310,20 +375,6 @@ export async function saveOutput(input: { sessionId: number; app: string; record
   // "Hecho. Pedido 4591: destino «…»." → "Pedido 4591: destino «…»." in the activity log.
   const changed = reply.body.match(/^Hecho\. (.+?\.)(?: No he cambiado|$)/)?.[1];
   if (changed) await log(app?.name ?? "Obe", `${changed} Editado a mano en el chat.`);
-  refreshAll();
-}
-
-/* ───────────────────────── Apps ───────────────────────── */
-
-export async function updateRoutine(appId: number, patch: { paused?: boolean; time?: string; days?: string }) {
-  await db
-    .update(s.apps)
-    .set({
-      ...(patch.paused !== undefined && { routinePaused: patch.paused }),
-      ...(patch.time && { routineTime: patch.time }),
-      ...(patch.days && { routineDays: patch.days }),
-    })
-    .where(eq(s.apps.id, appId));
   refreshAll();
 }
 
@@ -454,7 +505,9 @@ export async function searchEverything(query: string): Promise<SearchResult[]> {
 
   const results: SearchResult[] = [
     ...(match("Obe") ? [{ kind: "Agente", label: "Obe", href: "/obe" }] : []),
-    ...apps.filter((a) => match(a.name)).map((a) => ({ kind: "App", label: a.name, href: `/apps/${a.slug}` })),
+    ...apps
+      .filter((a) => a.kind !== "vigia" && match(a.name))
+      .map((a) => ({ kind: "App", label: a.name, href: `/apps/${a.slug}` })),
     ...sessions.map((x) => ({ kind: "Conversación", label: x.title, href: `/obe/${x.id}` })),
   ];
 
@@ -501,11 +554,6 @@ type AgentField = (typeof AGENT_FIELDS)[number];
 export async function setAgentField(agentId: number, field: AgentField, value: string | boolean) {
   if (!AGENT_FIELDS.includes(field)) throw new Error("Campo no válido");
   await updateAgent(agentId, { [field]: value } as AgentPatch);
-}
-
-export async function setRoutineField(appId: number, field: "time" | "days", value: string) {
-  if (field !== "time" && field !== "days") throw new Error("Campo no válido");
-  await updateRoutine(appId, { [field]: value });
 }
 
 export async function setConnectionField(id: number, field: "permission" | "toolEnabled", value: string | boolean) {
