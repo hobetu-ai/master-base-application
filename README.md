@@ -78,7 +78,11 @@ height of the window.
 
 ## What you can do
 
-- **Inicio** (home): decisions waiting per department, recent emails and meetings, and tasks.
+- **Inicio** (home): only what needs your decision. Obe read last night's emails and left one row
+  per case (an order missing information, a change, a cancellation, a new customer, a request for
+  quote already registered). Each row opens the conversation where Obe asks; a missing-information
+  email comes with a draft reply you edit and send there. The bar above Ajustes is the month's
+  usage against the allowance (`MONTHLY_ALLOWANCE` in `lib/data.ts`).
 - **Obe**: conversations filed by department, decisions with their options, and a new conversation.
   Drop an order in it to get its TXT without opening Pedidos.
 - **Pedidos**: the three-step process above, the history of today's 48 orders with search and

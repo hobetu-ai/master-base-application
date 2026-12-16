@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
@@ -173,7 +173,12 @@ export async function outputCard({ app, record }: s.MessageOutput) {
         download: `/api/pedidos/${o.number}`,
         label: "Descargar TXT",
         open: `/apps/pedidos/${o.number}`,
-        note: o.status === "por_revisar" ? "Obe tiene una pregunta pendiente sobre este pedido." : null,
+        note:
+          o.status === "cancelado"
+            ? "Este pedido está cancelado."
+            : o.status === "por_revisar"
+              ? "Obe tiene una pregunta pendiente sobre este pedido."
+              : null,
       };
     }
   }
@@ -184,24 +189,29 @@ export type OutputCard = NonNullable<Awaited<ReturnType<typeof outputCard>>>;
 
 /* ───────────────────────── Home ───────────────────────── */
 
-export async function getHome() {
+/**
+ * Inicio: what is waiting for a person, newest first. Each one opens the conversation where Obe asked,
+ * in its department's folder.
+ */
+export async function getPending() {
   await ready();
-  const [apps, decisions, entries, tasks] = await Promise.all([
-    getApps(),
-    db
-      .select({ decision: s.decisions, sessionId: s.sessions.id })
-      .from(s.decisions)
-      .leftJoin(s.sessions, eq(s.sessions.decisionId, s.decisions.id))
-      .where(isNull(s.decisions.resolution))
-      .orderBy(asc(s.decisions.id)),
-    db
-      .select()
-      .from(s.inboxItems)
-      .where(and(eq(s.inboxItems.showOnHome, true), eq(s.inboxItems.archived, false)))
-      .orderBy(desc(s.inboxItems.receivedAt)),
-    db.select().from(s.tasks).where(eq(s.tasks.done, false)).orderBy(asc(s.tasks.createdAt)),
-  ]);
-  return { apps, decisions: decisions.map((d) => ({ ...d.decision, sessionId: d.sessionId })), entries, tasks };
+  const rows = await db
+    .select({ decision: s.decisions, sessionId: s.sessions.id, app: s.apps.name })
+    .from(s.decisions)
+    .innerJoin(s.apps, eq(s.decisions.appId, s.apps.id))
+    .leftJoin(s.sessions, eq(s.sessions.decisionId, s.decisions.id))
+    .where(isNull(s.decisions.resolution))
+    .orderBy(desc(s.decisions.createdAt), asc(s.decisions.id));
+  return rows.map((r) => ({ ...r.decision, sessionId: r.sessionId, app: r.app }));
+}
+
+/** The plan's monthly AI allowance in dollars (demo figure). */
+export const MONTHLY_ALLOWANCE = 40;
+
+/** How much of this month's allowance is used: the bar above Ajustes. */
+export async function getUsageMeter() {
+  const used = (await getUsage("month")).reduce((t, u) => t + u.amount, 0);
+  return { used, allowance: MONTHLY_ALLOWANCE, share: Math.min(100, Math.round((used * 100) / MONTHLY_ALLOWANCE)) };
 }
 
 /* ───────────────────────── Pedidos ───────────────────────── */
@@ -236,17 +246,6 @@ export async function getOrder(number: number) {
     getDecisionFor("order", row.order.id),
   ]);
   return { ...row.order, customer: row.customer, lines, decision };
-}
-
-export async function getOrderStats() {
-  await ready();
-  const [r] = await db
-    .select({
-      total: count(),
-      pending: sql<number>`count(*) filter (where ${s.orders.status} = 'por_revisar')`,
-    })
-    .from(s.orders);
-  return { total: Number(r.total), pending: Number(r.pending) };
 }
 
 /* ───────────────────────── Oportunidades ───────────────────────── */

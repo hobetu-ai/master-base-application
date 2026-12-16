@@ -1,7 +1,10 @@
 import { Pill } from "../ui";
 
-export const OrderStatus = ({ status }: { status: string }) =>
-  status === "por_revisar" ? <Pill tone="warn">Por revisar</Pill> : <Pill>Preparado</Pill>;
+export function OrderStatus({ status }: { status: string }) {
+  if (status === "por_revisar") return <Pill tone="warn">Por revisar</Pill>;
+  if (status === "cancelado") return <Pill tone="off">Cancelado</Pill>;
+  return <Pill>Preparado</Pill>;
+}
 
 export function TenderStatus({ status }: { status: string }) {
   if (status === "no_gestionada") return <Pill tone="warn">No gestionada</Pill>;

@@ -46,6 +46,7 @@ export const Plus = make(L.Plus);
 export const RefreshCw = make(L.RefreshCw);
 export const RotateCcw = make(L.RotateCcw);
 export const Search = make(L.Search);
+export const Send = make(L.Send);
 export const Settings = make(L.Settings);
 export const Settings2 = make(L.Settings2);
 export const SlidersHorizontal = make(L.SlidersHorizontal);

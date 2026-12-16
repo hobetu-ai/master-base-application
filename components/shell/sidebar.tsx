@@ -1,4 +1,5 @@
-import { getCurrentMember, getSettings, getSidebar } from "@/lib/data";
+import Link from "next/link";
+import { getCurrentMember, getSettings, getSidebar, getUsageMeter } from "@/lib/data";
 import { AgentAvatar } from "../avatar";
 import { ActionButton } from "../client/action-button";
 import { CloseButton, ModalTrigger } from "../client/modal";
@@ -10,7 +11,12 @@ import { Badge, Hint } from "../ui";
 import { resetDemo } from "@/lib/actions";
 
 export async function Sidebar() {
-  const [{ apps, obe }, me, settings] = await Promise.all([getSidebar(), getCurrentMember(), getSettings()]);
+  const [{ apps, obe }, me, settings, usage] = await Promise.all([
+    getSidebar(),
+    getCurrentMember(),
+    getSettings(),
+    getUsageMeter(),
+  ]);
   return (
     <>
       <ThemeSync theme={String(settings.tema)} />
@@ -27,6 +33,16 @@ export async function Sidebar() {
         <Badge n={obe.pending} />
       </NavLink>
       <div style={{ flex: 1, minHeight: 35 }} />
+      {/* How much of the month's AI allowance is used. Once people work in the chat, they will want to know. */}
+      <Link href="/ajustes/costes" className="usage" title={`Uso de IA este mes: ${usage.share} % del plan`}>
+        <span className="row between">
+          <small>Uso del mes</small>
+          <small>{usage.share} %</small>
+        </span>
+        <span className="progress">
+          <span style={{ width: `${usage.share}%` }} />
+        </span>
+      </Link>
       <NavLink href="/ajustes/preferencias" match="/ajustes/*">
         <Settings />
         Ajustes

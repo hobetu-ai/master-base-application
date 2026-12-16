@@ -78,11 +78,14 @@ export const decisions = pgTable("decisions", {
   id: serial("id").primaryKey(),
   /** The department that asks. */
   appId: integer("app_id").notNull().references(() => apps.id),
-  /** order | tender */
+  /** order | tender | email (an email Obe read overnight) */
   recordKind: text("record_kind").notNull(),
   recordId: integer("record_id").notNull(),
   recordHref: text("record_href").notNull(),
-  /** What resolving it changes: delivery_address | line_material | tender */
+  /**
+   * What resolving it changes: delivery_address | line_material | tender, or, for emails Obe read:
+   * reply (send the draft in `payload`) | order_change | order_cancel | new_customer | offer_link
+   */
   effect: text("effect").notNull(),
   title: text("title").notNull(),
   question: text("question").notNull(),
@@ -93,6 +96,8 @@ export const decisions = pgTable("decisions", {
   amountLabel: text("amount_label").notNull(),
   /** Canned answer the agent gives when asked about this decision */
   followUp: text("follow_up"),
+  /** What the effect needs (the draft reply, the change) and what Obe says after each option */
+  payload: jsonb("payload").$type<DecisionPayload>(),
   resolution: text("resolution"),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -126,6 +131,22 @@ export const messages = pgTable("messages", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export type DecisionPayload = {
+  /** reply: the draft Obe prepared */
+  to?: string;
+  subject?: string;
+  body?: string;
+  /** order_change */
+  position?: string;
+  units?: number;
+  /** new_customer: the company, and the first order it sent */
+  name?: string;
+  address?: string;
+  line?: { reference: string; concept: string; units: number; price: number };
+  /** What Obe says once you choose option A or B ({code} and {order} are filled in) */
+  doneA?: string;
+  doneB?: string;
+};
 export type MessageFile = { name: string; type: string; size: number; thumb?: string };
 export type MessageOutput = { app: string; record: string };
 

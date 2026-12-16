@@ -6,7 +6,8 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/pedidos/[number
   const { number } = await ctx.params;
   const order = await getOrder(Number(number));
   if (!order) return new Response("Pedido no encontrado", { status: 404 });
-  if (order.status === "por_revisar") return new Response("Resuelve la decisión antes de descargar", { status: 409 });
+  if (order.status === "cancelado") return new Response("El pedido está cancelado", { status: 409 });
+  if (order.status !== "preparado") return new Response("Resuelve la decisión antes de descargar", { status: 409 });
 
   return new Response(orderTxt(order), {
     headers: {

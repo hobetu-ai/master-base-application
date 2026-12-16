@@ -3,15 +3,20 @@ import { notFound } from "next/navigation";
 import { AgentAvatar } from "../avatar";
 import { Conversation } from "../client/conversation";
 import { DecisionOptions } from "../client/decision-options";
+import { DraftReply } from "../client/draft-reply";
 import { ArrowUpRight, LayoutGrid } from "../icons";
 import { getObe, getSession } from "@/lib/data";
 
-/** One conversation with Obe. When Obe opened it to ask for a decision, the options close it. */
+/**
+ * One conversation with Obe. When Obe opened it to ask for a decision, the options close it; when
+ * the decision is a reply Obe drafted (an email with data missing), the draft itself does.
+ */
 export async function SessionChat({ id }: { id: number }) {
   const [session, obe] = await Promise.all([getSession(id), getObe()]);
   if (!session) notFound();
   const d = session.decision;
   const open = !!d && !d.resolution;
+  const draft = d?.effect === "reply" && d.payload?.body ? d.payload : null;
 
   return (
     <>
@@ -32,7 +37,29 @@ export async function SessionChat({ id }: { id: number }) {
         key={session.id}
         sessionId={session.id}
         name={session.app ? `Obe · ${session.app.name}` : "Obe"}
-        messages={session.messages}
+        messages={
+          d && draft
+            ? // The draft goes right under Obe's first message, the one that introduces it.
+              session.messages.map((m, i) =>
+                i === session.messages.findIndex((x) => x.author === "agent")
+                  ? {
+                      ...m,
+                      extra: (
+                        <DraftReply
+                          key={d.resolution ?? "open"}
+                          id={d.id}
+                          to={draft.to ?? d.counterparty}
+                          subject={draft.subject ?? ""}
+                          body={draft.body ?? ""}
+                          sent={d.resolution}
+                          skip={d.optionB}
+                        />
+                      ),
+                    }
+                  : m,
+              )
+            : session.messages
+        }
         placeholder={open ? "Pregunta sobre esta decisión…" : "Escribe a Obe…"}
         before={
           d && (
@@ -40,7 +67,7 @@ export async function SessionChat({ id }: { id: number }) {
               <small>{d.counterparty}</small>
               <h3 style={{ margin: "5px 0" }}>{d.amountLabel}</h3>
               <Link href={d.recordHref} className="link">
-                Ver en {session.app?.name ?? "la app"}
+                {d.recordKind === "email" ? "Ver el correo" : `Ver en ${session.app?.name ?? "la app"}`}
                 <ArrowUpRight size={14} />
               </Link>
             </div>
@@ -48,7 +75,7 @@ export async function SessionChat({ id }: { id: number }) {
         }
         after={
           d &&
-          (d.resolution ? (
+          (draft ? null : d.resolution ? (
             <p className="green">Resuelto / {d.resolution}</p>
           ) : (
             <DecisionOptions id={d.id} options={[d.optionA, d.optionB]} />

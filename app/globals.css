@@ -2241,3 +2241,48 @@ body.resizing {
   padding: 7px 12px;
   font-size: 13px;
 }
+
+/* ─────────────── Usage above Ajustes ─────────────── */
+
+nav a.usage {
+  display: block;
+  min-height: 0;
+  padding: 8px 12px 10px;
+  margin-bottom: 6px;
+}
+
+nav a.usage:hover {
+  background: #ececf1;
+}
+
+.usage small {
+  color: #73737a;
+  font-size: 12px;
+}
+
+.usage .progress {
+  display: block;
+  margin: 7px 0 0;
+}
+
+.usage .progress span {
+  display: block;
+  height: 100%;
+  background: var(--v);
+}
+
+/* A reply Obe drafted: reads like an email, wraps like one */
+.outfile.draft {
+  max-width: 680px;
+}
+
+.outfile.draft textarea {
+  white-space: pre-wrap;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.outfile.draft textarea[readonly] {
+  color: #55555c;
+}

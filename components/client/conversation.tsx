@@ -21,6 +21,8 @@ export type ChatMessage = {
   linkHref: string | null;
   file?: MessageFile | null;
   card?: OutputCard | null;
+  /** Something the page attaches under the message, e.g. the reply Obe drafted. */
+  extra?: ReactNode;
   pending?: boolean;
 };
 
@@ -252,7 +254,7 @@ export function Conversation({
                 avatar={0}
                 name={filedAt > i ? "Obe" : name}
                 links={m.linkHref ? [{ label: m.linkLabel ?? "Abrir", href: m.linkHref, icon: "arrow" }] : []}
-                card={m.card ? <OutputFile card={m.card} sessionId={m.sessionId} /> : null}
+                card={m.card ? <OutputFile card={m.card} sessionId={m.sessionId} /> : (m.extra ?? null)}
               >
                 {m.body}
               </AgentMessage>

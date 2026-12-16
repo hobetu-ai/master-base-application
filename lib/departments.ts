@@ -177,7 +177,7 @@ async function describeOrder(o: Order, text: string, onScreen: boolean): Promise
     return o.status === "preparado"
       ? { body: `El TXT está listo: ${o.lines.length} ${o.lines.length === 1 ? "línea" : "líneas"} y ${eur(o.total)}.`, linkLabel: "Ver el TXT", linkHref: `/apps/pedidos/${o.number}/exportar` }
       : { body: "Antes de exportarlo falta responder la pregunta que tengo sobre este pedido.", ...link };
-  const summary = `Pedido ${o.number} de ${o.customer.name}: ${o.lines.length} ${o.lines.length === 1 ? "línea" : "líneas"}, ${eur(o.total)}, ${o.status === "preparado" ? "preparado para el ERP" : "por revisar"}.`;
+  const summary = `Pedido ${o.number} de ${o.customer.name}: ${o.lines.length} ${o.lines.length === 1 ? "línea" : "líneas"}, ${eur(o.total)}, ${o.status === "preparado" ? "preparado para el ERP" : o.status === "cancelado" ? "cancelado" : "por revisar"}.`;
   return onScreen
     ? { body: `${summary} Si algo no cuadra, dímelo y lo cambio: por ejemplo «destino: …» o «línea 01: …».` }
     : { body: summary, ...link };

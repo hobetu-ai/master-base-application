@@ -26,6 +26,10 @@ export async function resolveDecision(decisionId: number, choice: string) {
   const [d] = await db.select().from(s.decisions).where(eq(s.decisions.id, decisionId)).limit(1);
   if (!d || d.resolution) return;
   if (choice !== d.optionA && choice !== d.optionB) throw new Error("Opción no válida");
+  const yes = choice === d.optionA;
+  const p = d.payload ?? {};
+  // Filled in by the effect: what Obe made, for its confirmation.
+  const made: { code?: string; order?: number } = {};
 
   await db.transaction(async (tx) => {
     await tx.update(s.decisions).set({ resolution: choice, resolvedAt: new Date() }).where(eq(s.decisions.id, d.id));
@@ -50,18 +54,73 @@ export async function resolveDecision(decisionId: number, choice: string) {
           .set({ status: choice === "Descartar" ? "descartada" : "gestionada" })
           .where(eq(s.tenders.id, d.recordId));
         break;
+      case "order_change": {
+        if (!yes || !p.position || !p.units) break;
+        const lines = await tx.select().from(s.orderLines).where(eq(s.orderLines.orderId, d.recordId));
+        const line = lines.find((l) => Number(l.position) === Number(p.position));
+        if (!line) break;
+        await tx.update(s.orderLines).set({ units: p.units }).where(eq(s.orderLines.id, line.id));
+        // One line: the total follows its units.
+        if (lines.length === 1 && line.units > 0) {
+          const [o] = await tx.select().from(s.orders).where(eq(s.orders.id, d.recordId));
+          const total = ((Number(o.total) / line.units) * p.units).toFixed(2);
+          await tx.update(s.orders).set({ total }).where(eq(s.orders.id, d.recordId));
+        }
+        break;
+      }
+      case "order_cancel":
+        if (yes) await tx.update(s.orders).set({ status: "cancelado" }).where(eq(s.orders.id, d.recordId));
+        break;
+      case "new_customer": {
+        if (!yes || !p.name || !p.address || !p.line) break;
+        const [{ code }] = await tx.select({ code: sql<string>`max(${s.customers.code}::int) + 1` }).from(s.customers);
+        const [customer] = await tx
+          .insert(s.customers)
+          .values({ name: p.name, code: String(code), defaultAddress: p.address })
+          .returning();
+        const [{ max }] = await tx.select({ max: sql<number>`max(${s.orders.number})` }).from(s.orders);
+        const [order] = await tx
+          .insert(s.orders)
+          .values({
+            number: Number(max) + 1,
+            customerId: customer.id,
+            loadedAt: new Date(),
+            total: (p.line.units * p.line.price).toFixed(2),
+            status: "preparado",
+            deliveryAddress: p.address,
+            documentAddress: p.address,
+          })
+          .returning();
+        await tx.insert(s.orderLines).values({
+          orderId: order.id,
+          position: "01",
+          reference: p.line.reference,
+          concept: p.line.concept,
+          units: p.line.units,
+          designation: p.line.concept,
+        });
+        made.code = customer.code;
+        made.order = order.number;
+        break;
+      }
+      // reply and offer_link change nothing here: the reply is sent (simulated) and the link recorded.
     }
 
     // Obe confirms in the conversation where it asked.
     const [session] = await tx.select().from(s.sessions).where(eq(s.sessions.decisionId, d.id));
     if (session) {
+      const said = (yes ? p.doneA : p.doneB)
+        ?.replace("{code}", made.code ?? "")
+        .replace("{order}", String(made.order ?? ""));
+      const fromEmail = d.recordKind === "email";
       await tx.insert(s.messages).values({
         sessionId: session.id,
         author: "agent",
         kind: "resolution",
-        body: `He resuelto el caso «${d.title}». Tu elección fue «${choice}».`,
-        linkLabel: "Ver registro",
-        linkHref: d.recordHref,
+        body: said ?? `He resuelto el caso «${d.title}». Tu elección fue «${choice}».`,
+        ...(made.order
+          ? { linkLabel: `Ver pedido ${made.order}`, linkHref: `/apps/pedidos/${made.order}` }
+          : { linkLabel: fromEmail ? "Ver el correo" : "Ver registro", linkHref: d.recordHref }),
       });
       await tx.update(s.sessions).set({ updatedAt: new Date() }).where(eq(s.sessions.id, session.id));
     }
@@ -70,6 +129,19 @@ export async function resolveDecision(decisionId: number, choice: string) {
   const [app] = await db.select().from(s.apps).where(eq(s.apps.id, d.appId));
   await log(app?.name ?? "Obe", `${d.title}: ${choice}.`);
   refreshAll();
+}
+
+/** Send the reply Obe drafted, as the user left it, and close the decision. Sending is simulated. */
+export async function sendReply(decisionId: number, body: string) {
+  const [d] = await db.select().from(s.decisions).where(eq(s.decisions.id, decisionId)).limit(1);
+  if (!d || d.resolution || d.effect !== "reply") return;
+  const text = body.trim().slice(0, 4000);
+  if (!text) throw new Error("La respuesta está vacía");
+  await db
+    .update(s.decisions)
+    .set({ payload: { ...d.payload, body: text } })
+    .where(eq(s.decisions.id, d.id));
+  await resolveDecision(d.id, d.optionA);
 }
 
 /* ───────────────────────── Obe ───────────────────────── */

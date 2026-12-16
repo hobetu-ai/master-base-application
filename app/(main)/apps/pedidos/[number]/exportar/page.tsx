@@ -29,7 +29,7 @@ async function Export({ params }: { params: PageProps<"/apps/pedidos/[number]/ex
   const { number } = await params;
   const order = await getOrder(Number(number));
   if (!order) notFound();
-  const ready = order.status !== "por_revisar";
+  const ready = order.status === "preparado";
 
   return (
     <>
@@ -43,7 +43,13 @@ async function Export({ params }: { params: PageProps<"/apps/pedidos/[number]/ex
       </div>
       <ActionBar
         back={`/apps/pedidos/${order.number}`}
-        note={ready ? undefined : "Obe tiene una pregunta pendiente sobre este pedido. Respóndela en la revisión."}
+        note={
+          ready
+            ? undefined
+            : order.status === "cancelado"
+              ? "Este pedido está cancelado."
+              : "Obe tiene una pregunta pendiente sobre este pedido. Respóndela en la revisión."
+        }
       >
         {ready ? (
           <ExportButton

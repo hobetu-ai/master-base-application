@@ -32,7 +32,7 @@ async function Orders() {
         key: o.id,
         href: `/apps/pedidos/${o.number}`,
         text: `${o.number} ${o.customer}`,
-        group: o.status === "por_revisar" ? 1 : 2,
+        group: o.status === "por_revisar" ? 1 : o.status === "preparado" ? 2 : 3, // cancelled: only under Todos
         cells: [
           <Link key="n" href={`/apps/pedidos/${o.number}`} className="link">
             #{o.number}
