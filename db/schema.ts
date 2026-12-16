@@ -63,16 +63,22 @@ export const apps = pgTable("apps", {
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
   /**
-   * Obe's bots come in two kinds. proceso: runs a piece of work (Pedidos, Oportunidades).
+   * Obe's bots come in three kinds. proceso: runs a piece of work (Pedidos, Oportunidades).
    * sistema: owns a system the work goes through (the mailbox, the meetings). Systems without
    * screens of their own (the AS/400, Synergy) appear only on decisions, as `payload.system`.
+   * vigia: a routine, the trigger that sets bots working when nobody is behind them. Each routine
+   * is its own Vigía bot, created and changed only in Obe's chat (lib/vigia.ts); it has no screens.
    */
   kind: text("kind").notNull().default("proceso"),
+  /** What the bot does. For a Vigía bot, what its routine does. */
   description: text("description").notNull(),
-  routineName: text("routine_name").notNull(),
-  routineTime: text("routine_time").notNull(),
-  routineDays: text("routine_days").notNull().default("Cada día"),
-  routinePaused: boolean("routine_paused").notNull().default(false),
+  /** Vigía bots only: when the routine runs ("07:00") and on which days ("De lunes a viernes"). */
+  routineTime: text("routine_time"),
+  routineDays: text("routine_days"),
+  /** Vigía bots only: borrador | activa | pausada | borrada */
+  routineStatus: text("routine_status"),
+  /** Vigía bots only: the departments (slugs) the routine hands its work to. */
+  wakes: text("wakes").array().notNull().default([]),
   pinned: boolean("pinned").notNull().default(false),
   screenshot: text("screenshot").notNull(),
   sort: integer("sort").notNull(),

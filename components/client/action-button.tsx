@@ -5,7 +5,7 @@ import { useCloseModal } from "./modal";
 import { useFlash } from "./toast";
 
 /**
- * Runs a bound server action on click. Pass e.g. `action={updateRoutine.bind(null, app.id, { paused: true })}`.
+ * Runs a bound server action on click. Pass e.g. `action={resetDemo}` or `action={confirmRoutine.bind(null, id, sessionId)}`.
  */
 export function ActionButton({
   action,

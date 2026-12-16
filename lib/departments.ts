@@ -4,6 +4,25 @@ import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import * as s from "@/db/schema";
 import { dateTime, eur, shortDay } from "./format";
+import {
+  byMention,
+  draftFrom,
+  editHint,
+  handsOff,
+  intentOf,
+  type Names,
+  nextRun,
+  parseCommand,
+  parseDays,
+  parseTime,
+  pickRoutine,
+  refersToRoutine,
+  renamed,
+  STATUS_LABEL,
+  VIGIA,
+  VIGIA_MATCH,
+  wantsNew,
+} from "./vigia";
 
 /**
  * Obe's departments. Every mini-app is one. Obe files a conversation under the departments it is
@@ -27,12 +46,16 @@ export type Reply = { body: string; linkLabel?: string; linkHref?: string };
 type LinkTo = Pick<Reply, "linkLabel" | "linkHref">;
 type Ask = { text: string; path: string | null };
 
+export { VIGIA };
+
 /** What each department is about. Words only that department uses: a match files the conversation there. */
 const ROUTES: { slug: string; match: RegExp }[] = [
   { slug: "pedidos", match: /\bpedidos?\b|albar[aá]n|\berp\b|\btxt\b|\bdestino|\bl[ií]neas?\b|\b4\d{3}\b/i },
   { slug: "oportunidades", match: /licitaci|pliego|\bofertas?\b|anuncio|oportunidad|\bexp-?\d+|concurso/i },
   { slug: "emails", match: /correos?\b|e-?mails?\b|gmail/i },
   { slug: "reuniones", match: /reuni[oó]n|reuniones|\bactas?\b|\bacuerdos\b/i },
+  // Not a mini-app: a message about a routine goes to Vigía (`vigiaReply`), which makes it a Vigía bot.
+  { slug: VIGIA, match: VIGIA_MATCH },
 ];
 
 /** Where a document goes when the message does not say what it is. */
@@ -523,11 +546,186 @@ async function general({ text }: Ask): Promise<Reply> {
     return { body: `Tienes ${rows.length} decisiones pendientes: ${parts.join(" y ")}.`, linkLabel: "Ver la primera", linkHref: `/obe/${rows[0].sessionId}` };
   }
   return {
-    body: "Puedo ayudarte con los pedidos, las licitaciones, los correos y las reuniones. En cuanto me digas de qué va, archivo la conversación en su carpeta.",
+    body: "Puedo ayudarte con los pedidos, las licitaciones, los correos, las reuniones y tus rutinas. En cuanto me digas de qué va, archivo la conversación en su carpeta.",
   };
 }
 
 const REPLIES: Record<string, (ask: Ask) => Promise<Reply>> = { pedidos, oportunidades, emails, reuniones };
+
+/* ───────────────────────── Vigía: routines set up in the chat ───────────────────────── */
+
+const CARD = (bot: s.App): s.MessageOutput => ({ app: VIGIA, record: String(bot.id) });
+const schedule = (bot: s.App) => `${bot.routineDays} · ${bot.routineTime}`;
+
+/** The routine a conversation is about: the Vigía bot on its latest routine card. */
+async function routineOf(sessionId: number) {
+  const cards = await db
+    .select({ output: s.messages.output })
+    .from(s.messages)
+    .where(and(eq(s.messages.sessionId, sessionId), sql`${s.messages.output}->>'app' = ${VIGIA}`))
+    .orderBy(desc(s.messages.id))
+    .limit(1);
+  const id = Number(cards[0]?.output?.record);
+  if (!id) return null;
+  const [bot] = await db.select().from(s.apps).where(eq(s.apps.id, id));
+  return bot ?? null;
+}
+
+/** The routines that can still change: drafts, active and paused ones. */
+const liveRoutines = () =>
+  db
+    .select()
+    .from(s.apps)
+    .where(and(eq(s.apps.kind, VIGIA), sql`${s.apps.routineStatus} in ('borrador', 'activa', 'pausada')`))
+    .orderBy(asc(s.apps.sort), asc(s.apps.id));
+
+/** Department names by slug, so a client's own department names its routines. */
+async function departmentNames(): Promise<Names> {
+  const apps = await db.select({ slug: s.apps.slug, name: s.apps.name, kind: s.apps.kind }).from(s.apps);
+  return Object.fromEntries(apps.filter((a) => a.kind !== VIGIA).map((a) => [a.slug, a.name]));
+}
+
+/**
+ * Vigía's answer. A conversation with no routine yet, or "nueva / otra rutina", gets a draft routine
+ * (a new Vigía bot) with its card; otherwise the message changes the routine it is about: its hour,
+ * its days, who it hands work to, or its state. A command outside the routine's conversation ("pausa
+ * la rutina del correo") acts on the routine it names, or asks which. Questions never change
+ * anything. `bot` is the routine the answer is about.
+ */
+export async function vigiaReply({ sessionId, text }: { sessionId: number; text: string }): Promise<{
+  reply: Reply;
+  output: s.MessageOutput | null;
+  bot: s.App | null;
+}> {
+  const current = await routineOf(sessionId);
+  const fresh = wantsNew(text);
+  const command = parseCommand(text);
+  const depts = byMention(text, ROUTES.filter((r) => r.slug !== VIGIA));
+  const names = await departmentNames();
+
+  let target = current;
+  const live = await liveRoutines();
+  if (refersToRoutine(text, live.map((b) => b.name))) {
+    const named = pickRoutine(text, live, depts);
+    if (named.length === 1) target = named[0];
+    else if (!current || (named.length && !named.some((b) => b.id === current.id))) {
+      const options = (named.length ? named : live).map((b) => `«${b.name}»`);
+      const body = options.length
+        ? `¿Qué rutina? ${options.join(", ")}. Dímela por su nombre, o escríbelo en su conversación de la carpeta Vigía.`
+        : "No tienes ninguna rutina. Dime qué quieres que haga y cuándo, y la preparo.";
+      return { reply: { body }, output: null, bot: null };
+    }
+  }
+  // A routine the conversation was not about yet: its card makes the conversation about it.
+  const other = (bot: s.App) => bot.id !== current?.id;
+
+  if (intentOf(text) === "question" && !fresh) {
+    if (target) {
+      const state = STATUS_LABEL[target.routineStatus ?? "activa"];
+      const hint = editHint(text);
+      const ask = hint ? ` Las preguntas no la cambian: escribe «${hint}» y lo hago.` : "";
+      return {
+        reply: { body: `«${target.name}» · ${state}: ${schedule(target)}. ${target.description}${ask}` },
+        output: other(target) ? CARD(target) : null,
+        bot: target,
+      };
+    }
+    const all = await db
+      .select()
+      .from(s.apps)
+      .where(and(eq(s.apps.kind, VIGIA), sql`${s.apps.routineStatus} in ('activa', 'pausada')`))
+      .orderBy(asc(s.apps.sort), asc(s.apps.id));
+    if (!all.length) return { reply: { body: "No tienes ninguna rutina. Dime qué quieres que haga y cuándo, y la preparo." }, output: null, bot: null };
+    const paused = all.filter((b) => b.routineStatus === "pausada").length;
+    const list = all.map((b) => `${b.name} (${schedule(b)})`);
+    return {
+      reply: { body: `Tienes ${all.length} rutinas: ${list.join(", ")}.${paused ? ` ${paused} en pausa.` : ""}` },
+      output: null,
+      bot: null,
+    };
+  }
+
+  if (fresh || !target) {
+    const d = draftFrom(text, depts, names);
+    const [bot] = await db
+      .insert(s.apps)
+      .values({
+        slug: `vigia-${Date.now().toString(36)}`,
+        name: d.name,
+        kind: VIGIA,
+        description: d.description,
+        routineTime: d.time,
+        routineDays: d.days,
+        routineStatus: "borrador",
+        wakes: depts,
+        screenshot: "",
+        sort: 100,
+      })
+      .returning();
+    const hour = d.timeDefaulted ? " No me has dicho la hora: la he puesto a las 08:00." : "";
+    return {
+      reply: {
+        body: `Esta es la rutina que propongo. Pulsa «Crear rutina» para ponerla en marcha; la hora, los días, pausarla o borrarla se cambian escribiéndome aquí.${hour}`,
+      },
+      output: CARD(bot),
+      bot,
+    };
+  }
+
+  const routine = target;
+  const status = routine.routineStatus ?? "activa";
+  if (status === "borrada") {
+    return { reply: { body: `«${routine.name}» está borrada. Pídeme una nueva y la preparo.` }, output: null, bot: routine };
+  }
+  const set = (patch: Partial<s.App>) => db.update(s.apps).set(patch).where(eq(s.apps.id, routine.id)).returning();
+  if (command === "pausar") {
+    const [bot] = await set({ routineStatus: "pausada" });
+    return { reply: { body: `«${bot.name}» en pausa. Escribe «reanuda» cuando quieras que vuelva.` }, output: CARD(bot), bot };
+  }
+  if (command === "reanudar") {
+    const [bot] = await set({ routineStatus: "activa" });
+    const next = nextRun(bot.routineTime ?? "", bot.routineDays ?? "", new Date());
+    return { reply: { body: `«${bot.name}» en marcha otra vez.${next ? ` Próxima vez: ${next}.` : ""}` }, output: CARD(bot), bot };
+  }
+  if (command === "borrar") {
+    const [bot] = await set({ routineStatus: "borrada" });
+    return { reply: { body: `He borrado la rutina «${bot.name}». La conversación se queda aquí.` }, output: CARD(bot), bot };
+  }
+  const time = parseTime(text);
+  const days = parseDays(text);
+  const handOff = handsOff(text);
+  const added = handOff ? depts.filter((d) => !routine.wakes.includes(d)) : [];
+  const bots = (slugs: string[]) => slugs.map((d) => `Obe · ${names[d] ?? d}`).join(" y ");
+  if (time || days || added.length) {
+    // "Correo de las 07:00" moved to 08:00 is renamed, and so is its conversation.
+    const wakes = [...routine.wakes, ...added];
+    const before = { wakes: routine.wakes, time: routine.routineTime ?? "" };
+    const name = renamed(routine.name, before, { wakes, time: time ?? before.time }, names);
+    const [bot] = await set({
+      ...(time && { routineTime: time }),
+      ...(days && { routineDays: days }),
+      ...(added.length ? { wakes } : {}),
+      ...(name && { name }),
+    });
+    if (name) await db.update(s.sessions).set({ title: name }).where(and(eq(s.sessions.appId, bot.id), eq(s.sessions.title, routine.name)));
+    const changes = [
+      (time || days) && `ahora se ejecuta ${bot.routineDays?.toLowerCase()} a las ${bot.routineTime}`,
+      added.length && `también le pasa el trabajo a ${bots(added)}`,
+    ].filter(Boolean);
+    const draft = status === "borrador" ? " Pulsa «Crear rutina» cuando esté bien." : "";
+    return { reply: { body: `Hecho: ${changes.join(" y ")}.${draft}` }, output: CARD(bot), bot };
+  }
+  if (handOff && depts.length) {
+    return { reply: { body: `Ya le pasa el trabajo a ${bots(depts)}.` }, output: null, bot: routine };
+  }
+  return {
+    reply: {
+      body: "Puedo cambiar la hora («a las 8»), los días («de lunes a viernes»), a quién pasa el trabajo («pásaselo también a Pedidos»), pausarla, reanudarla o borrarla.",
+    },
+    output: null,
+    bot: routine,
+  };
+}
 
 /* ───────────────────────── Documents in the chat ───────────────────────── */
 

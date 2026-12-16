@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { DB } from "./index";
 import * as s from "./schema";
+import { lastRun } from "../lib/vigia";
 
 /**
  * Demo dataset, taken from the obe. visual mockup (obe-visual-v3.html).
@@ -101,7 +102,8 @@ export async function seed(db: DB) {
   /*
    * Apps: each one is a department behind Obe, with its bot. Process bots run a piece of work
    * (Pedidos, Oportunidades); system bots own a system it goes through (Correos, Reuniones). The
-   * AS/400 and Synergy bots have no screens: they appear on the decisions they write to.
+   * AS/400 and Synergy bots have no screens: they appear on the decisions they write to. Vigía bots
+   * (the routines) are seeded with their conversations further down.
    */
   const [appPedidos, appOportunidades, appEmails, appReuniones] = await db
     .insert(s.apps)
@@ -110,8 +112,6 @@ export async function seed(db: DB) {
         slug: "pedidos",
         name: "Pedidos",
         description: "Revisa pedidos y prepara su envío al ERP.",
-        routineName: "Revisión de pedidos",
-        routineTime: "08:00",
         pinned: true,
         screenshot: "/shots/pedidos.png",
         sort: 0,
@@ -120,8 +120,6 @@ export async function seed(db: DB) {
         slug: "oportunidades",
         name: "Oportunidades",
         description: "Peticiones de oferta y licitaciones.",
-        routineName: "Búsqueda de licitaciones",
-        routineTime: "07:30",
         screenshot: "/shots/oportunidades.png",
         sort: 1,
       },
@@ -130,8 +128,6 @@ export async function seed(db: DB) {
         name: "Correos",
         kind: "sistema",
         description: "Lee el correo y pasa cada mensaje a su departamento.",
-        routineName: "Lectura del correo",
-        routineTime: "07:00",
         screenshot: "/shots/emails.png",
         sort: 2,
       },
@@ -140,8 +136,6 @@ export async function seed(db: DB) {
         name: "Reuniones",
         kind: "sistema",
         description: "Acuerdos y próximos pasos de las reuniones.",
-        routineName: "Resumen de reuniones",
-        routineTime: "17:00",
         screenshot: "/shots/emails.png",
         sort: 3,
       },
@@ -645,6 +639,120 @@ export async function seed(db: DB) {
       createdAt: at(0, "08:20"),
     },
   ]);
+
+  /*
+   * Vigía: every automation is a Vigía bot, one per routine, created in the chat. Each conversation
+   * holds how it was asked for, the routine card, and its last run.
+   */
+  const now = new Date();
+  const weekday = now.getDay() >= 1 && now.getDay() <= 5;
+  const slot = new Date(now);
+  slot.setMinutes(now.getMinutes() < 30 ? 0 : 30, 0, 0);
+  const inHours = weekday && slot.getHours() >= 8 && (slot.getHours() < 19 || (slot.getHours() === 19 && slot.getMinutes() === 0));
+  const routines = [
+    {
+      slug: "vigia-correo",
+      name: "Lectura del correo",
+      days: "Cada día",
+      time: "07:00",
+      wakes: ["emails"],
+      description: "Lee el correo de la noche y pasa cada mensaje a su departamento.",
+      asked: "Cada día a las 7 lee el correo y pásale cada mensaje a su departamento",
+      ran: lastRun("07:00", false, now),
+      report: `A las 07:00 he leído los correos de la noche y se los he pasado a Obe · Correos: ${decisions.length} necesitan tu decisión.`,
+      link: ["Ver en Inicio", "/"],
+    },
+    {
+      slug: "vigia-licitaciones",
+      name: "Búsqueda de licitaciones",
+      days: "De lunes a viernes",
+      time: "07:30",
+      wakes: ["oportunidades"],
+      description: "Busca licitaciones nuevas y separa las que cumplen los requisitos.",
+      asked: "De lunes a viernes a las 7:30 busca licitaciones nuevas y sepárame las que cumplen los requisitos",
+      ran: lastRun("07:30", true, now),
+      report: "A las 07:30 he buscado licitaciones: 5 nuevas, 3 cumplen los requisitos.",
+      link: ["Ver Oportunidades", "/apps/oportunidades"],
+    },
+    {
+      slug: "vigia-pedidos",
+      name: "Revisión de pedidos",
+      days: "Cada día",
+      time: "08:00",
+      wakes: ["pedidos"],
+      description: "Revisa los pedidos del día y prepara su envío al ERP.",
+      asked: "Cada día a las 8 revisa los pedidos y prepáralos para el ERP",
+      ran: lastRun("08:00", false, now),
+      report: "A las 08:00 he revisado con Obe · Pedidos los 48 pedidos del día.",
+      link: ["Ver Histórico", "/apps/pedidos/historico"],
+    },
+    {
+      slug: "vigia-reuniones",
+      name: "Resumen de reuniones",
+      days: "De lunes a viernes",
+      time: "17:00",
+      wakes: ["reuniones"],
+      description: "Resume las reuniones del día con sus acuerdos y próximos pasos.",
+      asked: "De lunes a viernes a las 17:00 resume las reuniones del día",
+      ran: lastRun("17:00", true, now),
+      report: "A las 17:00 he resumido 2 reuniones con Obe · Reuniones.",
+      link: ["Ver Reuniones", "/apps/reuniones"],
+    },
+    {
+      slug: "vigia-pendientes",
+      name: "Revisar mis pendientes",
+      days: "De lunes a viernes",
+      time: "Cada 30 min, de 08:00 a 19:00",
+      wakes: [],
+      description: "Revisa recordatorios, aprobaciones y agenda, y solo te avisa si algo necesita tu atención.",
+      asked: "Crea una rutina que revise mis pendientes cada 30 min de lunes a viernes, de 8 a 19, y solo me avise si algo necesita mi atención",
+      ran: inHours ? slot : lastRun("19:00", true, now),
+      report: `Nada nuevo desde la última vez. Siguen ${decisions.length} decisiones pendientes en Inicio.`,
+      link: ["Ver en Inicio", "/"],
+    },
+  ];
+  const bots = await db
+    .insert(s.apps)
+    .values(
+      routines.map((r, i) => ({
+        slug: r.slug,
+        name: r.name,
+        kind: "vigia",
+        description: r.description,
+        routineTime: r.time,
+        routineDays: r.days,
+        routineStatus: "activa",
+        wakes: r.wakes,
+        screenshot: "",
+        sort: 10 + i,
+      })),
+    )
+    .returning();
+  const watched = await db
+    .insert(s.sessions)
+    .values(
+      routines.map((r, i) => ({ appId: bots[i].id, title: r.name, createdAt: at(-7, `09:1${i}`), updatedAt: r.ran })),
+    )
+    .returning();
+  await db.insert(s.messages).values(
+    routines.flatMap((r, i) => {
+      const sessionId = watched[i].id;
+      const created = watched[i].createdAt;
+      const confirmed = new Date(created.getTime() + 60_000);
+      return [
+        { sessionId, author: "user", body: r.asked, createdAt: created },
+        {
+          sessionId,
+          author: "agent",
+          body: "Esta es la rutina que propongo. Pulsa «Crear rutina» para ponerla en marcha; la hora, los días, pausarla o borrarla se cambian escribiéndome aquí.",
+          output: { app: "vigia", record: String(bots[i].id) },
+          createdAt: created,
+        },
+        { sessionId, author: "agent", body: "Hecho: la rutina está en marcha.", createdAt: confirmed },
+        { sessionId, author: "agent", body: r.report, linkLabel: r.link[0], linkHref: r.link[1], createdAt: r.ran },
+      ];
+    }),
+  );
 
   /* Ajustes */
   await db.insert(s.connections).values([

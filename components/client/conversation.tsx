@@ -9,6 +9,7 @@ import type { OutputCard } from "@/lib/data";
 import { AgentAvatar } from "../avatar";
 import { ArrowRight, ArrowUp, FileText, Folder, LayoutGrid, Paperclip, Upload, X } from "../icons";
 import { OutputFile } from "./output-file";
+import { RoutineCard } from "./routine-card";
 import { useFlash } from "./toast";
 
 export type ChatMessage = {
@@ -258,7 +259,15 @@ export function Conversation({
                 avatar={0}
                 name={m.department ? `Obe · ${m.department}` : filedAt > i ? "Obe" : name}
                 links={m.linkHref ? [{ label: m.linkLabel ?? "Abrir", href: m.linkHref, icon: "arrow" }] : []}
-                card={m.card ? <OutputFile card={m.card} sessionId={m.sessionId} /> : (m.extra ?? null)}
+                card={
+                  m.card?.type === "routine" ? (
+                    <RoutineCard card={m.card} sessionId={m.sessionId} />
+                  ) : m.card ? (
+                    <OutputFile card={m.card} sessionId={m.sessionId} />
+                  ) : (
+                    (m.extra ?? null)
+                  )
+                }
               >
                 {m.body}
               </AgentMessage>

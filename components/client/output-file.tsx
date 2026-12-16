@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { saveOutput } from "@/lib/actions";
-import type { OutputCard } from "@/lib/data";
+import type { FileCard } from "@/lib/data";
 import { ArrowUpRight, Download, FileText } from "../icons";
 import { useFlash } from "./toast";
 
@@ -12,7 +12,7 @@ import { useFlash } from "./toast";
  * once it changes, "Guardar cambios" replaces the download until the change is applied to the record
  * (or discarded). The text always comes from the database, so it matches what the download gives.
  */
-export function OutputFile({ card, sessionId }: { card: OutputCard; sessionId: number }) {
+export function OutputFile({ card, sessionId }: { card: FileCard; sessionId: number }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, start] = useTransition();
   const flash = useFlash();

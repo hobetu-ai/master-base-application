@@ -8,8 +8,12 @@ department that reads supplier invoices arriving by email and writes them to the
 1. **Data** (`db/schema.ts`, `db/seed-data.ts`):
    - The record tables.
    - An `apps` row: `slug`, `name`, `kind` (`"proceso"`, or `"sistema"` for a bot that owns a
-     system), the routine, `pinned: true` for a process the client uses every day, and a
-     `screenshot` that exists in `public/shots/`.
+     system), `pinned: true` for a process the client uses every day, and a `screenshot` that
+     exists in `public/shots/`.
+   - Its routines as Vigía bots: an `apps` row with `kind: "vigia"`, `routineDays`, `routineTime`,
+     `routineStatus: "activa"`, `wakes: ["<slug>"]` and what it does in `description`, plus its
+     conversation (the request, the card as `output: { app: "vigia", record }`, "Hecho: la rutina
+     está en marcha.", and its last run at `lastRun()`). Copy the five in the seed.
    - The department's cases for Inicio. See "Decisions on Inicio" below.
    - A session in the department's folder holding Obe's daily briefing (`kind: "briefing"`, with a link).
 
@@ -199,7 +203,7 @@ const [meetingPuerto] = await db.insert(s.inboxItems).values({
 ```
 
 A case that opens on a date ("cuando toque": a renewal, a delivery date, the end of a month) has
-no hand-off. The process bot opens it at its routine's hour, so the session has no `alsoIn` and
+no hand-off. A Vigía bot wakes the process bot at its hour, so the session has no `alsoIn` and
 its first message is the department's: "Hoy vence la oferta OF-26-0398 de Lantegi. ¿La renuevo
 con los precios de este año?". The pills are the process bot and, if the answer is written
 somewhere, the system.

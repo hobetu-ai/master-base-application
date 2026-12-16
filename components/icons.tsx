@@ -28,6 +28,7 @@ export const Ellipsis = make(L.Ellipsis);
 export const FileText = make(L.FileText);
 export const FileUp = make(L.FileUp);
 export const Folder = make(L.Folder);
+export const AlarmClock = make(L.AlarmClock);
 export const History = make(L.History);
 export const House = make(L.House);
 export const LayoutGrid = make(L.LayoutGrid);

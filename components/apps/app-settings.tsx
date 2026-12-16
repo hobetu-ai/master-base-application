@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { getApp } from "@/lib/data";
 import { ModalTrigger, CloseButton } from "../client/modal";
 import { Box, Hint, Pref } from "../ui";
@@ -23,7 +22,7 @@ const MASTER: Record<string, { title: string; rows: [string, string][] }> = {
   },
 };
 
-/** "Ajustes" of a mini-app: the context it works with (master data) and its routine. */
+/** "Ajustes" of a mini-app: the context it works with (master data). Its routines are Vigía bots, set up in the chat. */
 export async function AppSettings({ slug }: { slug: string }) {
   const app = (await getApp(slug))!;
   const master = MASTER[slug];
@@ -45,16 +44,6 @@ export async function AppSettings({ slug }: { slug: string }) {
               </ModalTrigger>
             </Pref>
           ))}
-        </Box>
-        <Box title="Automatización">
-          <Pref
-            title={`${app.routineName} a las ${app.routineTime}`}
-            desc={app.routinePaused ? "En pausa" : `Activa / ${app.routineDays}`}
-          >
-            <Link href="/ajustes/agentes/obe" className="basic">
-              Configurar agente
-            </Link>
-          </Pref>
         </Box>
       </div>
     </>

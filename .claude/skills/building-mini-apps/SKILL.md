@@ -32,9 +32,9 @@ nested navigation, or text explaining the screen.
 | --- | --- |
 | **Inicio** (home) | "Necesitan tu decisión": only the cases Obe could not settle alone, newest first, filling the page. Each row is a bold sentence plus one white pill per bot, and opens the conversation where Obe asks |
 | **Obe** | The only agent. Its conversations are listed like Claude's, in one folder per department, and a conversation can sit in several folders |
-| **Bots** | Each department of Obe is a bot, of one of two kinds. **Process bots** run a piece of work (Pedidos, Oportunidades). **System bots** own a system the work goes through (Correos, Reuniones, AS/400, Synergy) |
+| **Bots** | Each department of Obe is a bot, of one of three kinds. **Process bots** run a piece of work (Pedidos, Oportunidades). **System bots** own a system the work goes through (Correos, Reuniones, AS/400, Synergy). **Vigía bots** are the automations: one per routine, created in the chat |
 | **Mini-apps** | A department's screens. A process mini-app has Inicio (its linear process), Histórico and Ajustes in the sidebar. Obe opens beside them |
-| **Ajustes** | Settings. Ajustes → Agentes → Obe lists the bots by kind, with their routines |
+| **Ajustes** | Settings. Ajustes → Agentes → Obe lists the process and system bots. Routines are never in Ajustes |
 | **Uso de la semana** | A bar above Ajustes in the sidebar: this week's AI usage against the plan |
 
 There are two different "Inicio" screens: the app's home (decisions) and a mini-app's process.
@@ -66,7 +66,7 @@ Where a case comes from decides its first message and its pills:
 | --- | --- | --- |
 | An email | Obe · Correos hands it over: "Ha llegado un correo de…: se lo paso a Pedidos" | Correos · the process · the system it writes to |
 | A meeting | Obe · Reuniones hands it over: "En la reunión con… se acordó…: se lo paso a Oportunidades" | Reuniones · the process · the system |
-| A date or an hour ("cuando toque") | The process bot opens it at its routine's hour: "Hoy toca…" | The process · the system |
+| A date or an hour ("cuando toque") | A Vigía bot wakes the process bot at its hour, and the process bot opens it: "Hoy toca…" | The process · the system |
 | A document dropped in the chat | Not a case: the person is already there, and the output card shows in the chat | none |
 
 Two cases are of different kinds when the person does something different: write a reply with
@@ -86,7 +86,8 @@ The spec to send:
 | Sistemas | The systems it reads from and writes to: these become pills on its cases |
 | Casos para Inicio | For each case: the bold sentence; the bots in order; the two options, or the draft reply; what each option writes, and where |
 | Histórico | Columns, filters, and what a row opens |
-| Ajustes | Master data, and the routine (name, time) |
+| Ajustes | Master data |
+| Rutinas | The Vigía bots: name, days and hour, what each does and the bots it hands work to |
 | Obe | What it answers on each screen; edits it makes when asked; what it does with a dropped document; the words that route a conversation to it |
 | Oculto | What the user does NOT see |
 
@@ -113,7 +114,8 @@ The spec to send:
 | Conversations live in department folders | Obe files them itself. Route on words only that department uses ("factura", "IVA"), never shared ones ("proveedor", "cliente", "de acuerdo") |
 | Two departments share a noun | "Pedido" in Pedidos and Compras: route each on its qualifier or reference ("pedido de compra", "OC-…" vs "pedido 4582"). A message with only the shared noun stays in the conversation's folder |
 | A message about two departments goes to both | "El pedido 4581 y el correo que lo trajo": the Pedidos and Correos bots each answer their part, labelled, and the conversation is filed in both folders |
-| Two kinds of bot | Process bots (`apps.kind = "proceso"`) and system bots (`"sistema"`). A system without screens is `payload.system` on the decisions that write to it |
+| Three kinds of bot | Process bots (`apps.kind = "proceso"`), system bots (`"sistema"`) and Vigía bots (`"vigia"`). A system without screens is `payload.system` on the decisions that write to it |
+| Vigía bots | Every automation is a Vigía bot, one per routine, and the base ships five. A demo's routines are Vigía bots seeded with their conversation (request, card, last run) and named after the client's flows ("Lectura del correo" hands the night's mail to Correos). Routines are created and changed only by writing to Obe, never in Ajustes or a mini-app's Ajustes. A new department's words never include schedule words ("cada día", "a las") |
 | Emails and meetings are separate bots | Correos (`/apps/emails`) and Reuniones (`/apps/reuniones`) |
 | The bot that acts signs the message | The Correos bot hands the email over, the process bot asks, and the system bot confirms what it wrote ("Obe · AS/400: Hecho…") |
 | Obe is the only voice in copy | Write "la pregunta de Obe", never "…de Facturas" or "Facturas ha leído…". Labels such as "Obe · Facturas" are fine |
