@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { MailView } from "@/components/apps/mail-view";
 import { TableSkeleton } from "@/components/skeletons";
 
-export default function Page(props: PageProps<"/apps/emails/reuniones/[id]">) {
+export default function Page(props: PageProps<"/apps/reuniones/[id]">) {
   return (
     <Suspense fallback={<TableSkeleton />}>
       <Item params={props.params} />
@@ -10,7 +10,7 @@ export default function Page(props: PageProps<"/apps/emails/reuniones/[id]">) {
   );
 }
 
-async function Item({ params }: { params: PageProps<"/apps/emails/reuniones/[id]">["params"] }) {
+async function Item({ params }: { params: PageProps<"/apps/reuniones/[id]">["params"] }) {
   const { id } = await params;
   return <MailView kind="meeting" id={Number(id)} />;
 }

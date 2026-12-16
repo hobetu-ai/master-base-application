@@ -17,6 +17,8 @@ export type ChatMessage = {
   author: string;
   kind: string;
   body: string;
+  /** The bot that answered, in a conversation filed in several departments. */
+  department?: string | null;
   linkLabel: string | null;
   linkHref: string | null;
   file?: MessageFile | null;
@@ -154,10 +156,11 @@ export function Conversation({
   showInput?: boolean;
   threadClass?: string;
 }) {
-  const [shown, addOptimistic] = useOptimistic(messages, (state, sent: { text: string; file: Picked | null }) => [
+  // React re-runs this for every message still on its way, so the temporary id comes with the message.
+  const [shown, addOptimistic] = useOptimistic(messages, (state, sent: { id: number; text: string; file: Picked | null }) => [
     ...state,
     {
-      id: -Date.now(),
+      id: sent.id,
       sessionId: sessionId ?? 0,
       author: "user",
       kind: "text",
@@ -171,6 +174,7 @@ export function Conversation({
   const [file, setFile] = useState<Picked | null>(null);
   const [over, setOver] = useState(false);
   const depth = useRef(0);
+  const sentCount = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -252,7 +256,7 @@ export function Conversation({
               <AgentMessage
                 key={m.id}
                 avatar={0}
-                name={filedAt > i ? "Obe" : name}
+                name={m.department ? `Obe · ${m.department}` : filedAt > i ? "Obe" : name}
                 links={m.linkHref ? [{ label: m.linkLabel ?? "Abrir", href: m.linkHref, icon: "arrow" }] : []}
                 card={m.card ? <OutputFile card={m.card} sessionId={m.sessionId} /> : (m.extra ?? null)}
               >
@@ -285,7 +289,7 @@ export function Conversation({
             const text = String(fd.get("message") ?? "").trim();
             const doc = file;
             if (!text && !doc) return;
-            addOptimistic({ text, file: doc });
+            addOptimistic({ id: -++sentCount.current, text, file: doc });
             form.current?.reset();
             setFile(null);
             const res = await sendMessage({ sessionId, app, text, path: pathname, file: doc });

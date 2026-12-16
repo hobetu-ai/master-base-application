@@ -100,8 +100,12 @@ export async function seed(db: DB) {
     sort: 0,
   });
 
-  /* Apps: each one is a department behind Obe */
-  const [appPedidos, appOportunidades, appEmails] = await db
+  /*
+   * Apps: each one is a department behind Obe, with its bot. Process bots run a piece of work
+   * (Pedidos, Oportunidades); system bots own a system it goes through (Correos, Reuniones). The
+   * AS/400 and Synergy bots have no screens: they appear on the decisions they write to.
+   */
+  const [appPedidos, appOportunidades, appEmails, appReuniones] = await db
     .insert(s.apps)
     .values([
       {
@@ -125,12 +129,23 @@ export async function seed(db: DB) {
       },
       {
         slug: "emails",
-        name: "Emails y reuniones",
-        description: "Encuentra correos y acuerdos de reuniones.",
+        name: "Correos",
+        kind: "sistema",
+        description: "Lee el correo y pasa cada mensaje a su departamento.",
+        routineName: "Lectura del correo",
+        routineTime: "07:00",
+        screenshot: "/shots/emails.png",
+        sort: 2,
+      },
+      {
+        slug: "reuniones",
+        name: "Reuniones",
+        kind: "sistema",
+        description: "Acuerdos y próximos pasos de las reuniones.",
         routineName: "Resumen de reuniones",
         routineTime: "17:00",
         screenshot: "/shots/emails.png",
-        sort: 2,
+        sort: 3,
       },
     ])
     .returning();
@@ -149,7 +164,7 @@ export async function seed(db: DB) {
       customerId: customer.id,
       loadedAt: at(0, `07:${String(59 - j).padStart(2, "0")}`),
       total: special ? ["1840.00", "360.00"][j] : `${240 + j * 17}.00`,
-      status: special ? "por_revisar" : "preparado",
+      status: j === 0 ? "por_revisar" : "preparado",
       deliveryAddress: special ? (j === 1 ? customer.defaultAddress : null) : customer.defaultAddress,
       documentAddress: j === 0 ? "Bilbao, Bizkaia" : customer.defaultAddress,
       highlightAddress: j === 0,
@@ -166,8 +181,8 @@ export async function seed(db: DB) {
         reference,
         concept,
         units: j === 1 ? 20 : 10 + ((j * 7) % 30),
-        designation: j === 1 ? "Junta 40 mm / Por revisar" : concept,
-        highlight: j === 1,
+        designation: concept,
+        highlight: false,
       };
     }),
   );
@@ -241,9 +256,19 @@ export async function seed(db: DB) {
    * cancellation, a new customer); Oportunidades follows the offer flow (a request for an offer: incomplete,
    * or already registered under an offer number).
    */
-  const [mailBombas, , , mailZuazo, mailAguas, mailPuerto] = await db
+  const [mailNorte, mailBombas, mailIzar, mailMetal, mailZuazo, mailPuerto] = await db
     .insert(s.inboxItems)
     .values([
+      {
+        kind: "email",
+        title: "Pedido 4582",
+        subtitle: "Compras, Norte Industrial",
+        body: "Adjuntamos el pedido con destino Bilbao.",
+        summary: "Norte Industrial envía el pedido 4582 con destino Bilbao, sin decir cuál de sus dos direcciones.",
+        linkLabel: "Ver pedido 4582 →",
+        linkHref: "/apps/pedidos/4582",
+        receivedAt: at(0, "07:59"),
+      },
       {
         kind: "email",
         title: "Pedido semana 51",
@@ -278,14 +303,6 @@ export async function seed(db: DB) {
       },
       {
         kind: "email",
-        title: "Petición de oferta: válvulas de compuerta",
-        subtitle: "Nerea Ibarra, Aguas del Valle",
-        body: "Buenos días. Necesitamos oferta de válvulas de compuerta para la renovación de la red de Arrigorriaga.",
-        summary: "Aguas del Valle pide oferta de válvulas de compuerta sin diámetro, presión ni cantidades.",
-        receivedAt: at(0, "06:50"),
-      },
-      {
-        kind: "email",
         title: "Petición de oferta: bridas DN50",
         subtitle: "Asier Zubia, Puerto del Norte",
         body: "Hola. Os pedimos oferta de 300 bridas BR-220 para el muelle 4, con entrega en febrero.",
@@ -305,10 +322,17 @@ export async function seed(db: DB) {
         recordId: orders[0].id,
         recordHref: "/apps/pedidos/4582",
         effect: "delivery_address",
+        payload: {
+          mail: mailNorte.id,
+          triage: "Trae el pedido 4582 en PDF",
+          system: "AS/400",
+          doneA: "Hecho. El pedido 4582 va al almacén de Zorrotza: lo he puesto así en el AS/400.",
+          doneB: "Hecho. El pedido 4582 va a la oficina de Deusto: lo he puesto así en el AS/400.",
+        },
         title: "Pedido 4582 de Norte Industrial",
-        question: "¿Qué dirección de entrega utilizo?",
+        question: "Norte Industrial tiene dos direcciones y su pedido no dice cuál. Elige adónde lo enviamos.",
         context:
-          "El PDF indica Bilbao, pero el cliente tiene dos destinos. En el último pedido usaste el almacén de Zorrotza. ¿Repito ese destino?",
+          "El PDF indica Bilbao, pero el cliente tiene dos destinos en el AS/400. En el último pedido usaste el almacén de Zorrotza. ¿Repito ese destino?",
         optionA: "Almacén de Zorrotza",
         optionB: "Oficina de Deusto",
         counterparty: "Norte Industrial",
@@ -318,28 +342,12 @@ export async function seed(db: DB) {
       },
       {
         appId: appPedidos.id,
-        recordKind: "order",
-        recordId: orders[1].id,
-        recordHref: "/apps/pedidos/4587",
-        effect: "line_material",
-        title: "Pedido 4587 de Talleres Ibaizabal",
-        question: "Falta la referencia de una pieza.",
-        context: "El cliente pide 20 unidades de la junta de 40 mm. El catálogo incluye dos materiales. ¿Cuál preparo?",
-        optionA: "Caucho",
-        optionB: "Silicona",
-        counterparty: "Talleres Ibaizabal",
-        amountLabel: "360,00 €",
-        followUp: "En los seis últimos pedidos de Talleres Ibaizabal, la junta de 40 mm fue de caucho.",
-        createdAt: at(0, "07:59"),
-      },
-      {
-        appId: appPedidos.id,
         recordKind: "email",
         recordId: mailBombas.id,
         recordHref: mail(mailBombas),
         effect: "reply",
         title: "Pedido de Bombas Nervión",
-        question: "Le faltan datos. Tienes la respuesta preparada.",
+        question: "Ha llegado un pedido de Bombas Nervión al que le faltan datos. Escribe a Iker para pedírselos.",
         context:
           "Ha llegado el pedido semanal de Bombas Nervión, pero le faltan dos datos para darlo de alta: la referencia de las bridas (solo dice «8 bridas») y la fecha de entrega. Te he preparado la respuesta:",
         optionA: "Enviar respuesta",
@@ -351,8 +359,10 @@ export async function seed(db: DB) {
           to: "Iker Etxebarria (Bombas Nervión)",
           subject: "Re: Pedido semana 51",
           body: `Hola, Iker:\n\nGracias por el pedido. Para darlo de alta nos faltan dos datos:\n\n- La referencia de las 8 bridas (en los últimos pedidos fue la BR-220).\n- La fecha de entrega que necesitáis.\n\nEn cuanto nos lo confirméis, lo tramitamos.\n\nUn saludo,\n${firstName}`,
+          mail: mailBombas.id,
+          triage: "Es un pedido, y le faltan datos",
           doneA: "He enviado la respuesta a Iker. En cuanto conteste, doy de alta el pedido y te lo dejo aquí.",
-          doneB: "De acuerdo, no respondo. El pedido queda a la espera en Emails y reuniones.",
+          doneB: "De acuerdo, no respondo. El pedido queda a la espera en Correos.",
         },
         createdAt: at(0, "07:42"),
       },
@@ -363,7 +373,7 @@ export async function seed(db: DB) {
         recordHref: "/apps/pedidos/4581",
         effect: "order_change",
         title: "Pedido 4581 de Mecanizados Izar",
-        question: "Piden pasar la posición 01 de 24 a 36 unidades.",
+        question: "Mecanizados Izar quiere 36 tubos en vez de 24 en el pedido 4581. Confirma el cambio.",
         context:
           "Mecanizados Izar pide por correo cambiar el pedido 4581: 36 tubos en lugar de 24. El pedido aún no ha salido del almacén. ¿Aplico el cambio en el AS/400?",
         optionA: "Aplicar el cambio",
@@ -372,6 +382,9 @@ export async function seed(db: DB) {
         amountLabel: "274,00 € → 411,00 €",
         followUp: "Con 36 tubos el pedido sube a 411,00 €. Hay stock suficiente en el almacén de Durango.",
         payload: {
+          mail: mailIzar.id,
+          triage: "Pide modificar un pedido",
+          system: "AS/400",
           position: "01",
           units: 36,
           doneA: "Hecho. La posición 01 del pedido 4581 lleva ahora 36 unidades en el AS/400, y el TXT ya lo incluye.",
@@ -386,7 +399,7 @@ export async function seed(db: DB) {
         recordHref: "/apps/pedidos/4579",
         effect: "order_cancel",
         title: "Pedido 4579 de Metal Norte",
-        question: "Piden cancelarlo completo.",
+        question: "Metal Norte ya no necesita los 38 manguitos del pedido 4579. Cancélalo o mantenlo.",
         context:
           "Metal Norte pide por correo cancelar el pedido 4579 completo: 38 manguitos MN-12. Todavía no ha salido del almacén. ¿Lo cancelo en el AS/400?",
         optionA: "Cancelar el pedido",
@@ -395,6 +408,9 @@ export async function seed(db: DB) {
         amountLabel: "308,00 €",
         followUp: "El pedido no tiene nada preparado todavía, así que cancelarlo no tiene coste.",
         payload: {
+          mail: mailMetal.id,
+          triage: "Pide cancelar un pedido",
+          system: "AS/400",
           doneA: "He cancelado el pedido 4579 en el AS/400.",
           doneB: "El pedido 4579 sigue en marcha.",
         },
@@ -407,7 +423,7 @@ export async function seed(db: DB) {
         recordHref: mail(mailZuazo),
         effect: "new_customer",
         title: "Cliente nuevo: Forjas Zuazo",
-        question: "Envía su primer pedido y no está en el AS/400.",
+        question: "Forjas Zuazo, que aún no es cliente, ha enviado su primer pedido. Confirma el alta.",
         context:
           "Forjas Zuazo nos hace su primer pedido (20 codos CP-55), pero no está en el AS/400. He sacado sus datos de la firma del correo: Forjas Zuazo, Pol. Industrial Ugarte, 5, Galdakao. ¿Lo doy de alta y preparo el pedido?",
         optionA: "Dar de alta",
@@ -416,37 +432,16 @@ export async function seed(db: DB) {
         amountLabel: "Primer pedido",
         followUp: "No hay ningún cliente con ese nombre ni con esa dirección en el AS/400.",
         payload: {
+          mail: mailZuazo.id,
+          triage: "Es un pedido de alguien que aún no es cliente",
+          system: "AS/400",
           name: "Forjas Zuazo",
           address: "Pol. Industrial Ugarte, 5, Galdakao",
           line: { reference: "CP-55", concept: "Codo 90º DN40", units: 20, price: 14 },
           doneA: "He dado de alta a Forjas Zuazo en el AS/400 con el código {code} y he preparado su pedido {order}.",
-          doneB: "De acuerdo, no lo doy de alta. El correo queda en Emails y reuniones.",
+          doneB: "De acuerdo, no lo doy de alta. El correo queda en Correos.",
         },
         createdAt: at(0, "07:05"),
-      },
-      {
-        appId: appOportunidades.id,
-        recordKind: "email",
-        recordId: mailAguas.id,
-        recordHref: mail(mailAguas),
-        effect: "reply",
-        title: "Petición de oferta de Aguas del Valle",
-        question: "Faltan datos para calcularla. Tienes la respuesta preparada.",
-        context:
-          "Aguas del Valle pide oferta de válvulas de compuerta, pero faltan los datos para calcularla: diámetro, presión nominal y cantidades. La he registrado con lo que hay y te he preparado la respuesta:",
-        optionA: "Enviar respuesta",
-        optionB: "No responder",
-        counterparty: "Aguas del Valle",
-        amountLabel: "Petición de oferta",
-        followUp: "En su última oferta pidieron válvulas DN150 PN16. Si quieres, se lo propongo en la respuesta.",
-        payload: {
-          to: "Nerea Ibarra (Aguas del Valle)",
-          subject: "Re: Petición de oferta: válvulas de compuerta",
-          body: `Hola, Nerea:\n\nGracias por contar con nosotros. Para calcular la oferta necesitamos:\n\n- El diámetro de las válvulas (DN).\n- La presión nominal (PN).\n- Cuántas unidades de cada medida.\n\nCon eso os enviamos la oferta en 48 horas.\n\nUn saludo,\n${firstName}`,
-          doneA: "He enviado la respuesta a Nerea. Cuando conteste, completo la petición y calculo la oferta.",
-          doneB: "De acuerdo, no respondo. La petición queda registrada como incompleta.",
-        },
-        createdAt: at(0, "06:50"),
       },
       {
         appId: appOportunidades.id,
@@ -455,17 +450,20 @@ export async function seed(db: DB) {
         recordHref: mail(mailPuerto),
         effect: "offer_link",
         title: "Petición de oferta de Puerto del Norte",
-        question: "Ya está registrada como OF-26-0412.",
+        question: "Puerto del Norte ha pedido una oferta que ya está en Synergy como OF-26-0412. Confirma que es la misma.",
         context:
-          "Puerto del Norte pide oferta de 300 bridas BR-220. Ayer llegó la misma petición de otra persona de Puerto del Norte y está registrada como OF-26-0412. ¿Ligo este correo a esa oferta?",
+          "Puerto del Norte pide oferta de 300 bridas BR-220. Ayer llegó la misma petición de otra persona de Puerto del Norte y está registrada en Synergy como OF-26-0412. ¿Ligo este correo a esa oferta?",
         optionA: "Ligar a la OF-26-0412",
         optionB: "Registrarla como nueva",
         counterparty: "Puerto del Norte",
         amountLabel: "OF-26-0412",
         followUp: "La OF-26-0412 la pidió ayer Iratxe Gómez, de compras de Puerto del Norte: mismas bridas, mismas cantidades.",
         payload: {
-          doneA: "Hecho. El correo queda ligado a la OF-26-0412.",
-          doneB: "La registro como una petición nueva.",
+          mail: mailPuerto.id,
+          triage: "Es una petición de oferta",
+          system: "Synergy",
+          doneA: "Hecho. En Synergy, el correo queda ligado a la OF-26-0412.",
+          doneB: "La registro en Synergy como una petición nueva.",
         },
         createdAt: at(0, "06:30"),
       },
@@ -473,15 +471,41 @@ export async function seed(db: DB) {
     .returning();
 
   /* Conversaciones con Obe, archivadas por departamento: one per decision, then the rest */
+  // Every one came in by email: the Emails bot read it and passed it on, so the conversation is
+  // filed in both folders and opens with that hand-off, then the department's question.
+  const nightMail = [mailNorte, mailBombas, mailIzar, mailMetal, mailZuazo, mailPuerto];
+  const deptName = (appId: number | null) => (appId === appOportunidades.id ? "Oportunidades" : "Pedidos");
   const asked = await db
     .insert(s.sessions)
     .values(
-      decisions.map((d) => ({ appId: d.appId, title: d.title, decisionId: d.id, createdAt: d.createdAt, updatedAt: d.createdAt })),
+      decisions.map((d) => ({
+        appId: d.appId,
+        alsoIn: [appEmails.id],
+        title: d.title,
+        decisionId: d.id,
+        createdAt: d.createdAt,
+        updatedAt: d.createdAt,
+      })),
     )
     .returning();
-  await db
-    .insert(s.messages)
-    .values(decisions.map((d, i) => ({ sessionId: asked[i].id, author: "agent", body: d.context, createdAt: asked[i].createdAt })));
+  await db.insert(s.messages).values(
+    decisions.flatMap((d, i) => {
+      const m = nightMail.find((x) => x.id === d.payload?.mail)!;
+      const who = m.subtitle.includes(",") ? `${m.subtitle.split(",")[0]} (${m.subtitle.split(",")[1].trim()})` : m.subtitle;
+      return [
+        {
+          sessionId: asked[i].id,
+          author: "agent",
+          department: "Correos",
+          body: `Ha llegado un correo de ${who}: «${m.title}». ${d.payload?.triage}: se lo paso a ${deptName(d.appId)}.`,
+          linkLabel: "Ver el correo",
+          linkHref: mail(m),
+          createdAt: asked[i].createdAt,
+        },
+        { sessionId: asked[i].id, author: "agent", department: deptName(d.appId), body: d.context, createdAt: asked[i].createdAt },
+      ];
+    }),
+  );
 
   const [general, hoyPedidos, hoyLicitaciones, reuniones, izar, compras] = await db
     .insert(s.sessions)
@@ -489,7 +513,7 @@ export async function seed(db: DB) {
       { appId: null, title: "Resumen del día", createdAt: at(0, "08:05"), updatedAt: at(0, "08:05") },
       { appId: appPedidos.id, title: "Pedidos de esta mañana", createdAt: at(0, "08:01"), updatedAt: at(0, "08:01") },
       { appId: appOportunidades.id, title: "Ofertas de esta noche", createdAt: at(0, "07:31"), updatedAt: at(0, "07:31") },
-      { appId: appEmails.id, title: "Acuerdos de ayer", createdAt: at(-1, "17:00"), updatedAt: at(-1, "17:00") },
+      { appId: appReuniones.id, title: "Acuerdos de ayer", createdAt: at(-1, "17:00"), updatedAt: at(-1, "17:00") },
       { appId: appPedidos.id, title: "Pedidos de Mecanizados Izar", createdAt: at(-1, "11:20"), updatedAt: at(-1, "11:21") },
       { appId: null, title: "Preparar la reunión con compras", createdAt: at(-2, "16:40"), updatedAt: at(-2, "16:41") },
     ])
@@ -509,7 +533,7 @@ export async function seed(db: DB) {
       sessionId: hoyPedidos.id,
       author: "agent",
       kind: "briefing",
-      body: "He revisado los 48 pedidos de esta mañana y los correos de la noche. 46 pedidos están preparados para el ERP; seis asuntos necesitan tu decisión.",
+      body: "He revisado los 48 pedidos de esta mañana y los correos de la noche. 47 pedidos están preparados para el ERP; cinco asuntos necesitan tu decisión.",
       linkLabel: "Ver la primera pregunta",
       linkHref: `/obe/${asked[0].id}`,
       createdAt: at(0, "08:01"),
@@ -518,8 +542,8 @@ export async function seed(db: DB) {
       sessionId: hoyLicitaciones.id,
       author: "agent",
       kind: "briefing",
-      body: "He leído las peticiones de oferta de esta noche. La de Aguas del Valle viene incompleta y la de Puerto del Norte ya está registrada. Te las he dejado en Inicio.",
-      linkLabel: "Ver la primera",
+      body: "He leído las peticiones de oferta de esta noche. La de Puerto del Norte ya está en Synergy como OF-26-0412: te la he dejado en Inicio.",
+      linkLabel: "Ver la petición",
       linkHref: `/obe/${asked[decisions.findIndex((d) => d.appId === appOportunidades.id)].id}`,
       createdAt: at(0, "07:31"),
     },
@@ -528,8 +552,8 @@ export async function seed(db: DB) {
       author: "agent",
       kind: "briefing",
       body: "He reunido los acuerdos de las dos reuniones de ayer. Compras y operaciones quedaron en responder a los proveedores antes del viernes.",
-      linkLabel: "Abrir Emails y reuniones",
-      linkHref: "/apps/emails/reuniones",
+      linkLabel: "Abrir Reuniones",
+      linkHref: "/apps/reuniones",
       createdAt: at(-1, "17:00"),
     },
     { sessionId: izar.id, author: "user", body: "¿Cuántos pedidos nos ha mandado Mecanizados Izar esta semana?", createdAt: at(-1, "11:20") },
@@ -551,7 +575,7 @@ export async function seed(db: DB) {
     },
   ]);
 
-  /* Emails y reuniones */
+  /* Correos y Reuniones */
   await db.insert(s.inboxItems).values([
     {
       kind: "email",
@@ -561,16 +585,6 @@ export async function seed(db: DB) {
       summary: "Laura propone dos entregas para el próximo mes y solicita confirmación de las fechas.",
       receivedAt: at(0, "09:42"),
       showOnHome: true,
-    },
-    {
-      kind: "email",
-      title: "Pedido 4582",
-      subtitle: "Norte Industrial",
-      body: "Adjuntamos el pedido con destino Bilbao.",
-      summary: "Norte Industrial envía el pedido 4582 con destino Bilbao.",
-      linkLabel: "Ver pedido 4582 →",
-      linkHref: "/apps/pedidos/4582",
-      receivedAt: at(0, "07:59"),
     },
     {
       kind: "email",
@@ -601,6 +615,41 @@ export async function seed(db: DB) {
     },
   ]);
 
+  // A conversation about an order and the email that brought it: Obe asked both bots, and it is
+  // filed in both folders.
+  const [both] = await db
+    .insert(s.sessions)
+    .values({
+      appId: appPedidos.id,
+      alsoIn: [appEmails.id],
+      title: "El pedido 4582 y su correo",
+      createdAt: at(0, "08:20"),
+      updatedAt: at(0, "08:20"),
+    })
+    .returning();
+  await db.insert(s.messages).values([
+    { sessionId: both.id, author: "user", body: "Enséñame el pedido 4582 y el correo que lo trajo.", createdAt: at(0, "08:20") },
+    { sessionId: both.id, author: "agent", kind: "route", body: "Pedidos y en Correos", createdAt: at(0, "08:20") },
+    {
+      sessionId: both.id,
+      author: "agent",
+      department: "Pedidos",
+      body: "El pedido 4582 de Norte Industrial está en el AS/400. Antes de exportarlo falta elegir la dirección de entrega: te lo he preguntado en Inicio.",
+      linkLabel: "Ver pedido 4582",
+      linkHref: "/apps/pedidos/4582",
+      createdAt: at(0, "08:20"),
+    },
+    {
+      sessionId: both.id,
+      author: "agent",
+      department: "Correos",
+      body: `El correo es «${mailNorte.title}», de ${mailNorte.subtitle}. Dice: «${mailNorte.body}»`,
+      linkLabel: "Ver el correo",
+      linkHref: mail(mailNorte),
+      createdAt: at(0, "08:20"),
+    },
+  ]);
+
   /* Inicio */
   await db.insert(s.tasks).values([{ title: "Preparar la reunión con compras" }]);
   await db.insert(s.initiatives).values([
@@ -621,10 +670,10 @@ export async function seed(db: DB) {
   ]);
   await db.insert(s.variables).values([{ name: "MONEDA" }, { name: "IDIOMA" }]);
 
-  const month = ["12.60", "6.35", "4.10", "2.30"];
-  const week = ["3.80", "2.10", "1.20", "0.90"];
+  const month = ["12.60", "6.35", "2.60", "1.50", "2.30"];
+  const week = ["3.80", "2.10", "0.70", "0.50", "0.90"];
   await db.insert(s.aiUsage).values(
-    ["Pedidos", "Oportunidades", "Emails y reuniones", "General"].flatMap((department, i) => [
+    ["Pedidos", "Oportunidades", "Correos", "Reuniones", "General"].flatMap((department, i) => [
       { department, period: "month", amount: month[i] },
       { department, period: "week", amount: week[i] },
     ]),
@@ -639,7 +688,7 @@ export async function seed(db: DB) {
   await db.insert(s.activity).values([
     { source: "Oportunidades", message: "5 licitaciones nuevas. 3 cumplen los requisitos.", at: at(0, "07:30") },
     { source: "Pedidos", message: "48 pedidos revisados.", at: at(0, "08:00") },
-    { source: "Emails y reuniones", message: "6 correos de esta noche repartidos entre Pedidos y Oportunidades.", at: at(0, "07:45") },
+    { source: "Correos", message: "6 correos de esta noche repartidos entre Pedidos y Oportunidades.", at: at(0, "08:00") },
     { source: "Obe", message: "Resumen de 2 reuniones.", at: at(-1, "17:00") },
   ]);
 }

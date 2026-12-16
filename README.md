@@ -35,8 +35,15 @@ Seed dates are relative to the moment you seed, so reseeding also moves "today" 
 
 ## One agent: Obe
 
-There is a single agent, **Obe**. Each mini-app is a department behind it (Pedidos, Oportunidades,
-Emails y reuniones).
+There is a single agent, **Obe**. Each mini-app is a department behind it, with its own bot. Bots
+come in two kinds:
+
+- **Process bots** run a piece of work: Pedidos, Oportunidades.
+- **System bots** own a system the work goes through: Correos (the mailbox), Reuniones (the
+  meetings), and the AS/400 and Synergy, which have no screens and show up on the decisions they
+  write to (`payload.system`).
+
+`apps.kind` says which kind a mini-app's bot is.
 
 - **Obe** (sidebar → Obe, `/obe`) works like a chat app: conversations on the left, in one folder
   per department plus General. Start a conversation and Obe files it in the department it is about,
@@ -78,17 +85,24 @@ height of the window.
 
 ## What you can do
 
-- **Inicio** (home): only what needs your decision. Obe read last night's emails and left one row
-  per case (an order missing information, a change, a cancellation, a new customer, a request for
-  quote already registered). Each row opens the conversation where Obe asks; a missing-information
-  email comes with a draft reply you edit and send there. The bar above Ajustes is the month's
-  usage against the allowance (`MONTHLY_ALLOWANCE` in `lib/data.ts`).
+- **Inicio** (home): only what needs your decision, as the whole page. Obe read last night's
+  emails and left six cases, all different: an order with two possible addresses, one missing
+  information, a change, a cancellation, a new customer, and a request for quote already
+  registered. The bold line says what happened and what to do; the pills under it are the bots
+  working on it, in order: Correos read the email, Pedidos or Oportunidades did the work, the
+  AS/400 or Synergy is where the answer is written. Each row
+  opens the conversation where Obe asks; a missing-information email comes with a draft reply you
+  edit and send there. The bar above Ajustes is the week's usage against the allowance
+  (`WEEKLY_ALLOWANCE` in `lib/data.ts`).
 - **Obe**: conversations filed by department, decisions with their options, and a new conversation.
-  Drop an order in it to get its TXT without opening Pedidos.
+  A message about two departments goes to both bots, each answers its part, and the conversation
+  is filed in both folders: try "Enséñame el pedido 4581 y el correo de Mecanizados Izar". Drop an
+  order in the chat to get its TXT without opening Pedidos.
 - **Pedidos**: the three-step process above, the history of today's 48 orders with search and
   filters, and the TXT export (`/api/pedidos/<number>`).
-- **Oportunidades** and **Emails y reuniones** are in the code but not pinned. They show up in the
-  sidebar only while you are in them; they predate the Inicio / Histórico / Ajustes pattern.
+- **Oportunidades**, **Correos** (`/apps/emails`) and **Reuniones** (`/apps/reuniones`) are in the
+  code but not pinned. They show up in the sidebar only while you are in them; they predate the
+  Inicio / Histórico / Ajustes pattern.
 - **Ajustes**: the mockup's 18 sections, all saved to the database. **Vista de prueba** switches
   role and device to show which sections each profile sees.
 - **⌘K** searches apps, conversations, orders and tenders. There is a dark theme under Preferencias.
@@ -107,7 +121,7 @@ height of the window.
 | Path | Contents |
 | --- | --- |
 | `db/schema.ts` | Tables (Drizzle) |
-| `db/seed-data.ts` | The demo story: orders 4582 and 4587, tenders, Obe's conversations… |
+| `db/seed-data.ts` | The demo story: the night's emails and the six decisions, 48 orders, tenders, Obe's conversations… |
 | `lib/data.ts` | Every read (server-only) |
 | `lib/actions.ts` | Every write (server actions) |
 | `lib/departments.ts` | Obe's departments: what each is about, and its replies and edits |

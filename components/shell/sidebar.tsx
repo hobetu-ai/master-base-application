@@ -33,10 +33,10 @@ export async function Sidebar() {
         <Badge n={obe.pending} />
       </NavLink>
       <div style={{ flex: 1, minHeight: 35 }} />
-      {/* How much of the month's AI allowance is used. Once people work in the chat, they will want to know. */}
-      <Link href="/ajustes/costes" className="usage" title={`Uso de IA este mes: ${usage.share} % del plan`}>
+      {/* How much of the week's AI allowance is used. Once people work in the chat, they will want to know. */}
+      <Link href="/ajustes/costes" className="usage" title={`Uso de IA esta semana: ${usage.share} % del plan`}>
         <span className="row between">
-          <small>Uso del mes</small>
+          <small>Uso de la semana</small>
           <small>{usage.share} %</small>
         </span>
         <span className="progress">

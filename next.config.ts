@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
       { source: "/ajustes/agentes", destination: "/ajustes/agentes/obe", permanent: false },
       // There is no apps index: navigation lives in the sidebar only.
       { source: "/apps", destination: "/apps/pedidos", permanent: false },
+      // Emails y reuniones became two departments: Correos and Reuniones.
+      { source: "/apps/emails/reuniones/:path*", destination: "/apps/reuniones/:path*", permanent: false },
       // One agent: the per-agent chats became Obe's conversations.
       { source: "/agentes/:path*", destination: "/obe", permanent: false },
     ];

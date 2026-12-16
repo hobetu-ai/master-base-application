@@ -62,6 +62,12 @@ export const apps = pgTable("apps", {
   id: serial("id").primaryKey(),
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
+  /**
+   * Obe's bots come in two kinds. proceso: runs a piece of work (Pedidos, Oportunidades).
+   * sistema: owns a system the work goes through (the mailbox, the meetings). Systems without
+   * screens of their own (the AS/400, Synergy) appear only on decisions, as `payload.system`.
+   */
+  kind: text("kind").notNull().default("proceso"),
   description: text("description").notNull(),
   routineName: text("routine_name").notNull(),
   routineTime: text("routine_time").notNull(),
@@ -88,6 +94,7 @@ export const decisions = pgTable("decisions", {
    */
   effect: text("effect").notNull(),
   title: text("title").notNull(),
+  /** The bold line on Inicio: what happened and what to do, in one plain sentence. */
   question: text("question").notNull(),
   context: text("context").notNull(),
   optionA: text("option_a").notNull(),
@@ -107,6 +114,11 @@ export const decisions = pgTable("decisions", {
 export const sessions = pgTable("sessions", {
   id: serial("id").primaryKey(),
   appId: integer("app_id").references(() => apps.id),
+  /**
+   * Other departments the conversation is also filed in. A message about two of them (an order and
+   * the email that brought it) goes to both bots, and the conversation shows in both folders.
+   */
+  alsoIn: integer("also_in").array().notNull().default([]),
   title: text("title").notNull(),
   /** Set when Obe opened the conversation to ask for a decision. */
   decisionId: integer("decision_id").references(() => decisions.id),
@@ -122,6 +134,8 @@ export const messages = pgTable("messages", {
   /** briefing (daily summary) | text | resolution | route (Obe filed the conversation in a department) */
   kind: text("kind").notNull().default("text"),
   body: text("body").notNull(),
+  /** The department (bot) that answered, when Obe asked one: its name labels the message. */
+  department: text("department"),
   linkLabel: text("link_label"),
   linkHref: text("link_href"),
   /** A document the user dropped in the chat (an image keeps a small preview). */
@@ -132,6 +146,11 @@ export const messages = pgTable("messages", {
 });
 
 export type DecisionPayload = {
+  /** The email it came from (inbox item id), and how the Correos bot sorted it before passing it on. */
+  mail?: number;
+  triage?: string;
+  /** The system the answer is written to ("AS/400", "Synergy"): its bot signs that message. */
+  system?: string;
   /** reply: the draft Obe prepared */
   to?: string;
   subject?: string;
@@ -201,7 +220,7 @@ export const tenders = pgTable("tenders", {
   submission: text("submission").notNull(),
 });
 
-/* ───────────────────────── Emails y reuniones ───────────────────────── */
+/* ───────────────────────── Correos y Reuniones ───────────────────────── */
 
 export const inboxItems = pgTable("inbox_items", {
   id: serial("id").primaryKey(),
@@ -286,3 +305,4 @@ export type App = typeof apps.$inferSelect;
 export type Decision = typeof decisions.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
+export type InboxItem = typeof inboxItems.$inferSelect;

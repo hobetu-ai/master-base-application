@@ -5,12 +5,13 @@ import { Folder, SquarePen } from "../icons";
 
 /**
  * Obe's conversations, like a chat app's history: one folder per department (mini-app), plus
- * General for conversations that are not about any of them yet. Obe files them itself.
+ * General for conversations that are not about any of them yet. Obe files them itself; one about
+ * two departments (an order and its email) shows in both folders.
  */
 export async function SessionList() {
   const [sessions, apps] = await Promise.all([getSessions(), getApps()]);
   const folders = [
-    ...apps.map((a) => ({ id: a.slug, title: a.name, items: sessions.filter((x) => x.appId === a.id) })),
+    ...apps.map((a) => ({ id: a.slug, title: a.name, items: sessions.filter((x) => x.appId === a.id || x.alsoIn.includes(a.id)) })),
     { id: "general", title: "General", items: sessions.filter((x) => !x.appId) },
   ].filter((f) => f.items.length);
 

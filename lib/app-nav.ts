@@ -40,7 +40,9 @@ export const APP_NAV: Record<string, AppNavItem[]> = {
   ],
   emails: [
     { href: "/apps/emails", label: "Correos", icon: "mail", match: ["/apps/emails", "/apps/emails/correo/*"] },
-    { href: "/apps/emails/reuniones", label: "Reuniones", icon: "meetings", match: "/apps/emails/reuniones/*" },
+  ],
+  reuniones: [
+    { href: "/apps/reuniones", label: "Reuniones", icon: "meetings", match: ["/apps/reuniones", "/apps/reuniones/*"] },
   ],
 };
 

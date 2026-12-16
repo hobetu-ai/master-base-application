@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import * as s from "@/db/schema";
 import { seed } from "@/db/seed-data";
-import { editOutput, type Reply, readDocument, readOrder, replyFrom, routeOf, titleFrom } from "./departments";
+import { editOutput, type Reply, readDocument, readOrder, replyFrom, routeOf, routesOf, titleFrom } from "./departments";
 import { SECTIONS } from "./settings-config";
 
 /*
@@ -113,10 +113,16 @@ export async function resolveDecision(decisionId: number, choice: string) {
         ?.replace("{code}", made.code ?? "")
         .replace("{order}", String(made.order ?? ""));
       const fromEmail = d.recordKind === "email";
+      // The bot that did it signs the message: the system's when the answer is written there, the
+      // Correos bot when a reply goes out; otherwise the department's.
+      const writes = yes || d.effect === "delivery_address";
+      const department =
+        d.effect === "reply" ? (yes ? "Correos" : null) : writes && p.system ? p.system : null;
       await tx.insert(s.messages).values({
         sessionId: session.id,
         author: "agent",
         kind: "resolution",
+        department,
         body: said ?? `He resuelto el caso «${d.title}». Tu elección fue «${choice}».`,
         ...(made.order
           ? { linkLabel: `Ver pedido ${made.order}`, linkHref: `/apps/pedidos/${made.order}` }
@@ -197,19 +203,40 @@ export async function sendMessage(input: {
 
   await db.insert(s.messages).values({ sessionId: session.id, author: "user", body, file });
 
-  // Obe files a General conversation as soon as it is clearly about a department.
-  if (!session.appId && !session.decisionId) {
-    const dept = apps.find((a) => a.slug === routeOf(body, !!file));
-    if (dept) {
-      await db.update(s.sessions).set({ appId: dept.id }).where(eq(s.sessions.id, session.id));
-      await db.insert(s.messages).values({ sessionId: session.id, author: "agent", kind: "route", body: dept.name });
-      session = { ...session, appId: dept.id };
-    }
+  // Obe files the conversation under every department the message is about: a General one as soon
+  // as it is clearly about one, and a filed one also under a second department it brings in (the
+  // email behind an order). A document only files a General conversation, under the department that reads it.
+  const about = (file ? (session.appId ? [] : [routeOf(body, true)]) : routesOf(body))
+    .map((slug) => apps.find((a) => a.slug === slug))
+    .filter((a): a is s.App => !!a);
+  const filedIn = [session.appId, ...session.alsoIn];
+  const added = session.decisionId ? [] : about.filter((a) => !filedIn.includes(a.id));
+  if (added.length) {
+    const appId = session.appId ?? added[0].id;
+    const alsoIn = [...session.alsoIn, ...added.map((a) => a.id).filter((id) => id !== appId)];
+    await db.update(s.sessions).set({ appId, alsoIn }).where(eq(s.sessions.id, session.id));
+    const names = added.map((a) => a.name).join(" y en ");
+    await db
+      .insert(s.messages)
+      .values({ sessionId: session.id, author: "agent", kind: "route", body: session.appId ? `${names} también` : names });
+    session = { ...session, appId, alsoIn };
   }
 
   await sleep(file ? 1600 : 700); // a beat of "thinking" (or reading) so the reply feels real
 
-  const dept = apps.find((a) => a.id === session.appId);
+  // The bots that answer: those the message is about among the conversation's, else its first one.
+  const asked = about.filter((a) => a.id === session.appId || session.alsoIn.includes(a.id));
+  const dept = asked.length === 1 && !file ? asked[0] : apps.find((a) => a.id === session.appId);
+  if (!file && !session.decisionId && asked.length > 1) {
+    const path = await screenOf(session.id, input.path ?? null);
+    for (const a of asked) {
+      const part = await replyFrom(a.slug, { text: body, path });
+      await db.insert(s.messages).values({ sessionId: session.id, author: "agent", department: a.name, ...part });
+    }
+    await db.update(s.sessions).set({ updatedAt: new Date() }).where(eq(s.sessions.id, session.id));
+    refreshAll();
+    return { sessionId: session.id };
+  }
   let reply: Reply;
   let output: s.MessageOutput | null = null;
   if (session.decisionId) {
@@ -240,7 +267,14 @@ export async function sendMessage(input: {
     reply = await replyFrom(dept?.slug ?? null, { text: body, path: await screenOf(session.id, input.path ?? null) });
   }
 
-  await db.insert(s.messages).values({ sessionId: session.id, author: "agent", ...reply, output });
+  await db.insert(s.messages).values({
+    sessionId: session.id,
+    author: "agent",
+    // In a conversation filed in several departments, say which bot answered.
+    department: session.alsoIn.length && !session.decisionId ? (dept?.name ?? null) : null,
+    ...reply,
+    output,
+  });
   await db.update(s.sessions).set({ updatedAt: new Date() }).where(eq(s.sessions.id, session.id));
   refreshAll();
   return { sessionId: session.id };

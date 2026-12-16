@@ -27,6 +27,8 @@ Conventions that are easy to break:
 - Do not write redirect-only pages; add redirects to `next.config.ts`.
 - Every write is a server action in `lib/actions.ts` ending with `revalidatePath("/", "layout")`.
 - There is one agent, Obe. A mini-app is a department: its conversations are filed in its folder (`sessions.appId`), its decisions carry `appId`, and its routing and replies live in `lib/departments.ts`. Never add another agent.
+- A conversation can be filed in several departments (`sessions.alsoIn`): a message that is about two of them (`routesOf`) is answered by both bots, each message labelled with its department (`messages.department`). A decision that came in by email is filed in Correos too, and Inicio shows a white pill per bot.
+- Bots are process bots (Pedidos, Oportunidades) or system bots (Correos, Reuniones; `apps.kind`). Systems without screens (AS/400, Synergy) live on decisions as `payload.system`; their bot signs the confirmation when Obe writes there.
 - A department whose process starts from a document and ends in a file also runs from Obe's chat: a reader (`READERS`) and an editor (`EDITORS`) in `lib/departments.ts`, and a case in `outputCard` (`lib/data.ts`). The chat shows the file as a card built from the database, editable in place.
 - A mini-app's layout wraps its screens in `AppFrame`, which puts Obe's side panel next to them. The screen (`.desk`) is a size container: write responsive rules for mini-app screens as `@container desk (…)`, not `@media`, so they react to the width the panel leaves.
 - UI copy is Spanish (es-ES, Europe/Madrid); format numbers and dates with `lib/format.ts`.

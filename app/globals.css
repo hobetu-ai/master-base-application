@@ -2214,7 +2214,7 @@ body.resizing {
   outline: none;
   resize: none;
   field-sizing: content;
-  white-space: pre;
+  white-space: pre-wrap;
   overflow-x: auto;
   background: transparent;
   font: 12.5px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -2285,4 +2285,75 @@ nav a.usage:hover {
 
 .outfile.draft textarea[readonly] {
   color: #55555c;
+}
+
+/* Inicio: the decisions are the page. No card around them: the rows share the height of the
+   window, so six of them fill it, and the bold line is the sentence that says what to do. */
+.home.todo {
+  height: 100%;
+  min-height: 560px;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 28px;
+}
+
+.todos {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--l);
+}
+
+.todos .line {
+  flex: 1 1 0;
+  min-height: 92px;
+  max-height: 160px;
+  padding: 14px 10px;
+  gap: 18px;
+  border-bottom: 1px solid #eeeef2;
+}
+
+.todos .line + .line {
+  border-top: 0;
+}
+
+.todos .line b {
+  display: block;
+  font-size: 17.5px;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.2px;
+}
+
+.todos .line small {
+  margin-top: 9px;
+}
+
+/* One pill per bot working on the case */
+.bots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 20px;
+  background: white;
+  border: 1px solid #dedce8;
+  color: #4a4858;
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.todos .line time {
+  font-size: 13px;
+}
+
+.todos .empty {
+  margin: auto;
 }

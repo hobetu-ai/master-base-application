@@ -3,11 +3,11 @@ import { getInbox } from "@/lib/data";
 import { dateTime } from "@/lib/format";
 import { Bar, Box, Empty, Pref } from "../ui";
 
-/** Emails y reuniones: list on the left, the selected item on the right. */
+/** Correos and Reuniones: list on the left, the selected item on the right. */
 export async function MailView({ kind, id }: { kind: "email" | "meeting"; id?: number }) {
   const items = await getInbox(kind);
   const meet = kind === "meeting";
-  const base = meet ? "/apps/emails/reuniones" : "/apps/emails/correo";
+  const base = meet ? "/apps/reuniones" : "/apps/emails/correo";
   const current = items.find((i) => i.id === id) ?? items[0];
 
   return (

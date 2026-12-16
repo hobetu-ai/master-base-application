@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
@@ -125,7 +125,17 @@ export async function getSession(id: number) {
     .where(eq(s.sessions.id, id))
     .limit(1);
   if (!row) return null;
-  return { ...row.session, app: row.app, decision: row.decision, messages: await getMessages(id) };
+  const also = row.session.alsoIn.length
+    ? await db.select({ name: s.apps.name }).from(s.apps).where(inArray(s.apps.id, row.session.alsoIn))
+    : [];
+  return {
+    ...row.session,
+    app: row.app,
+    /** Every department it is filed in, first one first. */
+    departments: [row.app?.name, ...also.map((a) => a.name)].filter((n): n is string => !!n),
+    decision: row.decision,
+    messages: await getMessages(id),
+  };
 }
 
 export type SessionWithMessages = NonNullable<Awaited<ReturnType<typeof getSession>>>;
@@ -136,7 +146,7 @@ export async function getPanelSession(appSlug: string) {
   const [row] = await db
     .select({ id: s.sessions.id })
     .from(s.sessions)
-    .innerJoin(s.apps, eq(s.sessions.appId, s.apps.id))
+    .innerJoin(s.apps, or(eq(s.sessions.appId, s.apps.id), sql`${s.apps.id} = any(${s.sessions.alsoIn})`))
     .where(and(eq(s.apps.slug, appSlug), isNull(s.sessions.decisionId)))
     .orderBy(desc(s.sessions.updatedAt), desc(s.sessions.id))
     .limit(1);
@@ -189,29 +199,45 @@ export type OutputCard = NonNullable<Awaited<ReturnType<typeof outputCard>>>;
 
 /* ───────────────────────── Home ───────────────────────── */
 
+/** One of Obe's bots: `proceso` runs a piece of work, `sistema` owns a system it goes through. */
+export type Bot = { name: string; kind: string };
+
 /**
  * Inicio: what is waiting for a person, newest first. Each one opens the conversation where Obe asked,
- * in its department's folder.
+ * in its department's folder. `bots` are the bots working on it, in order: the Correos bot reads the
+ * email and passes it to the department's (process) bot, which writes the answer to the system's bot
+ * (the AS/400, Synergy).
  */
-export async function getPending() {
+export const getPending = cache(async () => {
   await ready();
-  const rows = await db
-    .select({ decision: s.decisions, sessionId: s.sessions.id, app: s.apps.name })
-    .from(s.decisions)
-    .innerJoin(s.apps, eq(s.decisions.appId, s.apps.id))
-    .leftJoin(s.sessions, eq(s.sessions.decisionId, s.decisions.id))
-    .where(isNull(s.decisions.resolution))
-    .orderBy(desc(s.decisions.createdAt), asc(s.decisions.id));
-  return rows.map((r) => ({ ...r.decision, sessionId: r.sessionId, app: r.app }));
-}
+  const [rows, apps] = await Promise.all([
+    db
+      .select({ decision: s.decisions, sessionId: s.sessions.id, alsoIn: s.sessions.alsoIn, app: s.apps.name, kind: s.apps.kind })
+      .from(s.decisions)
+      .innerJoin(s.apps, eq(s.decisions.appId, s.apps.id))
+      .leftJoin(s.sessions, eq(s.sessions.decisionId, s.decisions.id))
+      .where(isNull(s.decisions.resolution))
+      .orderBy(desc(s.decisions.createdAt), asc(s.decisions.id)),
+    db.select().from(s.apps),
+  ]);
+  return rows.map((r) => {
+    const system = r.decision.payload?.system;
+    const bots: Bot[] = [
+      ...apps.filter((a) => r.alsoIn?.includes(a.id)).map((a) => ({ name: a.name, kind: a.kind })),
+      { name: r.app, kind: r.kind },
+      ...(system ? [{ name: system, kind: "sistema" }] : []),
+    ];
+    return { ...r.decision, sessionId: r.sessionId, app: r.app, bots };
+  });
+});
 
-/** The plan's monthly AI allowance in dollars (demo figure). */
-export const MONTHLY_ALLOWANCE = 40;
+/** The plan's weekly AI allowance in dollars (demo figure). */
+export const WEEKLY_ALLOWANCE = 12;
 
-/** How much of this month's allowance is used: the bar above Ajustes. */
+/** How much of this week's allowance is used: the bar above Ajustes. */
 export async function getUsageMeter() {
-  const used = (await getUsage("month")).reduce((t, u) => t + u.amount, 0);
-  return { used, allowance: MONTHLY_ALLOWANCE, share: Math.min(100, Math.round((used * 100) / MONTHLY_ALLOWANCE)) };
+  const used = (await getUsage("week")).reduce((t, u) => t + u.amount, 0);
+  return { used, allowance: WEEKLY_ALLOWANCE, share: Math.min(100, Math.round((used * 100) / WEEKLY_ALLOWANCE)) };
 }
 
 /* ───────────────────────── Pedidos ───────────────────────── */
@@ -262,7 +288,7 @@ export async function getTender(code: number) {
   return { ...t, decision: await getDecisionFor("tender", t.id) };
 }
 
-/* ───────────────────────── Emails y reuniones ───────────────────────── */
+/* ───────────────────────── Correos y Reuniones ───────────────────────── */
 
 export async function getInbox(kind: "email" | "meeting") {
   await ready();

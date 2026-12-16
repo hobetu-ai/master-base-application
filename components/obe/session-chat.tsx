@@ -24,7 +24,7 @@ export async function SessionChat({ id }: { id: number }) {
         <AgentAvatar avatar={obe.avatar} size={38} />
         <div className="grow">
           <h2>{session.title}</h2>
-          <small>{session.app ? `Obe · ${session.app.name}` : "Obe · General"}</small>
+          <small>{session.departments.length ? `Obe · ${session.departments.join(" · ")}` : "Obe · General"}</small>
         </div>
         {session.app && (
           <Link href={`/apps/${session.app.slug}`} className="basic">
@@ -39,9 +39,13 @@ export async function SessionChat({ id }: { id: number }) {
         name={session.app ? `Obe · ${session.app.name}` : "Obe"}
         messages={
           d && draft
-            ? // The draft goes right under Obe's first message, the one that introduces it.
+            ? // The draft goes under the department's first message, the one that introduces it
+              // (after the Emails bot's hand-off, when the case came in by email).
               session.messages.map((m, i) =>
-                i === session.messages.findIndex((x) => x.author === "agent")
+                i ===
+                session.messages.findIndex(
+                  (x) => x.author === "agent" && x.kind !== "route" && (!x.department || x.department === session.app?.name),
+                )
                   ? {
                       ...m,
                       extra: (

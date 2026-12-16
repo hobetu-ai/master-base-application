@@ -6,8 +6,10 @@ import * as s from "@/db/schema";
 import { dateTime, eur, shortDay } from "./format";
 
 /**
- * Obe's departments. Every mini-app is one. Obe files a conversation under the department it is
- * about (`routeOf`) and answers with that department's knowledge (`replyFrom`).
+ * Obe's departments. Every mini-app is one. Obe files a conversation under the departments it is
+ * about (`routesOf`) and answers with each one's knowledge (`replyFrom`). A message about two of
+ * them ("el pedido 4581 y el correo que lo pidió") goes to both bots: each answers its part in the
+ * same chat, and the conversation is filed in both folders.
  *
  * `path` is the screen the user is on when they write from a mini-app's side panel, so a department
  * can read the record on that screen and change it: the screen refreshes with the change.
@@ -25,19 +27,23 @@ export type Reply = { body: string; linkLabel?: string; linkHref?: string };
 type LinkTo = Pick<Reply, "linkLabel" | "linkHref">;
 type Ask = { text: string; path: string | null };
 
-/** What each department is about. The first match wins. */
+/** What each department is about. Words only that department uses: a match files the conversation there. */
 const ROUTES: { slug: string; match: RegExp }[] = [
   { slug: "pedidos", match: /\bpedidos?\b|albar[aá]n|\berp\b|\btxt\b|\bdestino|\bl[ií]neas?\b|\b4\d{3}\b|\bclientes?\b/i },
   { slug: "oportunidades", match: /licitaci|pliego|\bofertas?\b|anuncio|oportunidad|\bexp-?\d+|concurso/i },
-  { slug: "emails", match: /correo|e-?mails?\b|reuni[oó]n|reuniones|\bactas?\b|acuerdos?/i },
+  { slug: "emails", match: /correos?\b|e-?mails?\b|gmail/i },
+  { slug: "reuniones", match: /reuni[oó]n|reuniones|\bactas?\b|\bacuerdos\b/i },
 ];
 
 /** Where a document goes when the message does not say what it is. */
 export const DOCUMENTS = "pedidos";
 
-/** The department a message is about. With a document attached, only one that reads documents. */
+/** Every department a message is about, in `ROUTES` order. */
+export const routesOf = (text: string) => ROUTES.filter((r) => r.match.test(text)).map((r) => r.slug);
+
+/** The one department for a message with a document: only one that reads documents. */
 export function routeOf(text: string, withFile = false) {
-  const slug = ROUTES.find((r) => r.match.test(text))?.slug ?? null;
+  const slug = routesOf(text)[0] ?? null;
   return withFile && !(slug && slug in READERS) ? DOCUMENTS : slug;
 }
 
@@ -455,15 +461,48 @@ async function oportunidades({ text, path }: Ask): Promise<Reply> {
     : { body, linkLabel: "Abrir Oportunidades", linkHref: "/apps/oportunidades" };
 }
 
-/* ───────────────────────── Emails y reuniones ───────────────────────── */
+/* ───────────────────────── Correos ───────────────────────── */
 
 async function emails({ text }: Ask): Promise<Reply> {
-  const kind = /reuni|acta|acuerdo/i.test(text) ? "meeting" : "email";
-  const [last] = await db.select().from(s.inboxItems).where(eq(s.inboxItems.kind, kind)).orderBy(desc(s.inboxItems.receivedAt)).limit(1);
-  if (!last) return { body: "No hay nada nuevo." };
-  return kind === "meeting"
-    ? { body: `En «${last.title}»: ${last.summary}`, linkLabel: "Ver la reunión", linkHref: `/apps/emails/reuniones/${last.id}` }
-    : { body: `El último correo es «${last.title}», de ${last.subtitle}. ${last.summary}`, linkLabel: "Ver el correo", linkHref: `/apps/emails/correo/${last.id}` };
+  const items = await db.select().from(s.inboxItems).where(eq(s.inboxItems.kind, "email")).orderBy(desc(s.inboxItems.receivedAt));
+  if (!items.length) return { body: "No hay correos nuevos." };
+  const mail = emailAbout(text, items);
+  if (mail)
+    return {
+      body: `El correo es «${mail.title}», de ${mail.subtitle}, del ${dateTime(mail.receivedAt)}. Dice: «${mail.body}»`,
+      linkLabel: "Ver el correo",
+      linkHref: `/apps/emails/correo/${mail.id}`,
+    };
+  const last = items[0];
+  return { body: `El último correo es «${last.title}», de ${last.subtitle}. ${last.summary}`, linkLabel: "Ver el correo", linkHref: `/apps/emails/correo/${last.id}` };
+}
+
+/** The email a message points at: by order number, then by the sender's company. */
+function emailAbout(text: string, items: s.InboxItem[]) {
+  const t = text.toLowerCase();
+  const words = t.split(/[^\p{L}\d]+/u);
+  const number = text.match(/\b4\d{3}\b/)?.[0];
+  const company = (m: s.InboxItem) => m.subtitle.split(",").pop()!.trim().toLowerCase();
+  // "Nervión" is enough for Bombas Nervión, but "Norte" is two companies: then the full name is needed.
+  const last = (m: s.InboxItem) => company(m).split(" ").pop()!;
+  return (
+    (number && items.find((m) => `${m.title} ${m.body}`.includes(number))) ||
+    items.find((m) => t.includes(company(m))) ||
+    items.find((m) => words.includes(last(m)) && items.filter((x) => last(x) === last(m)).length === 1) ||
+    null
+  );
+}
+
+/* ───────────────────────── Reuniones ───────────────────────── */
+
+async function reuniones(): Promise<Reply> {
+  const [last] = await db.select().from(s.inboxItems).where(eq(s.inboxItems.kind, "meeting")).orderBy(desc(s.inboxItems.receivedAt)).limit(1);
+  if (!last) return { body: "No hay reuniones recientes." };
+  return {
+    body: `En «${last.title}»: ${last.summary}${last.nextStep ? ` Próximo paso: ${last.nextStep}` : ""}`,
+    linkLabel: "Ver la reunión",
+    linkHref: `/apps/reuniones/${last.id}`,
+  };
 }
 
 /* ───────────────────────── General ───────────────────────── */
@@ -484,11 +523,11 @@ async function general({ text }: Ask): Promise<Reply> {
     return { body: `Tienes ${rows.length} decisiones pendientes: ${parts.join(" y ")}.`, linkLabel: "Ver la primera", linkHref: `/obe/${rows[0].sessionId}` };
   }
   return {
-    body: "Puedo ayudarte con los pedidos, las licitaciones y los correos y reuniones. En cuanto me digas de qué va, archivo la conversación en su carpeta.",
+    body: "Puedo ayudarte con los pedidos, las licitaciones, los correos y las reuniones. En cuanto me digas de qué va, archivo la conversación en su carpeta.",
   };
 }
 
-const REPLIES: Record<string, (ask: Ask) => Promise<Reply>> = { pedidos, oportunidades, emails };
+const REPLIES: Record<string, (ask: Ask) => Promise<Reply>> = { pedidos, oportunidades, emails, reuniones };
 
 /* ───────────────────────── Documents in the chat ───────────────────────── */
 
