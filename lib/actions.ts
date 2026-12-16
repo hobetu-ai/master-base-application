@@ -126,7 +126,10 @@ export async function resolveDecision(decisionId: number, choice: string) {
         body: said ?? `He resuelto el caso «${d.title}». Tu elección fue «${choice}».`,
         ...(made.order
           ? { linkLabel: `Ver pedido ${made.order}`, linkHref: `/apps/pedidos/${made.order}` }
-          : { linkLabel: fromEmail ? "Ver el correo" : "Ver registro", linkHref: d.recordHref }),
+          : {
+              linkLabel: fromEmail ? "Ver el correo" : d.recordKind === "meeting" ? "Ver la reunión" : "Ver registro",
+              linkHref: d.recordHref,
+            }),
       });
       await tx.update(s.sessions).set({ updatedAt: new Date() }).where(eq(s.sessions.id, session.id));
     }
@@ -307,25 +310,6 @@ export async function saveOutput(input: { sessionId: number; app: string; record
   // "Hecho. Pedido 4591: destino «…»." → "Pedido 4591: destino «…»." in the activity log.
   const changed = reply.body.match(/^Hecho\. (.+?\.)(?: No he cambiado|$)/)?.[1];
   if (changed) await log(app?.name ?? "Obe", `${changed} Editado a mano en el chat.`);
-  refreshAll();
-}
-
-/* ───────────────────────── Home ───────────────────────── */
-
-export async function addTask(title: string) {
-  const t = title.trim().slice(0, 200);
-  if (!t) return;
-  await db.insert(s.tasks).values({ title: t });
-  refreshAll();
-}
-
-export async function completeTask(id: number) {
-  await db.update(s.tasks).set({ done: true }).where(eq(s.tasks.id, id));
-  refreshAll();
-}
-
-export async function archiveEntry(id: number) {
-  await db.update(s.inboxItems).set({ archived: true, showOnHome: false }).where(eq(s.inboxItems.id, id));
   refreshAll();
 }
 

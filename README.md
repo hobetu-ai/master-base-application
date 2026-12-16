@@ -5,7 +5,7 @@ It is a Next.js app on Postgres: every click reads from or writes to the databas
 behaves like a live product. The interface is in Spanish, like the mockup.
 
 Client demos start as a copy of this app, made with `base_plat/nueva-demo.sh`. To add a mini-app,
-follow the skill in `../skills/building-mini-apps/SKILL.md`.
+follow the skill in `.claude/skills/building-mini-apps/` (Claude Code loads it in this folder).
 
 ## Run it
 
@@ -137,7 +137,8 @@ height of the window.
 
 ## Building on top
 
-- **Add a mini-app**: follow `../skills/building-mini-apps/SKILL.md`.
+- **Add a mini-app**: follow `.claude/skills/building-mini-apps/SKILL.md`. Every calibration made so far is
+  in its `calibrations.md`.
 - **Change the story**: edit `db/seed-data.ts`, then `npm run db:seed`.
 - **Add a table or column**: edit `db/schema.ts`, then `npm run db:push`.
 - **Add a write**: add a server action in `lib/actions.ts` and end it with

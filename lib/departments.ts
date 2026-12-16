@@ -29,7 +29,7 @@ type Ask = { text: string; path: string | null };
 
 /** What each department is about. Words only that department uses: a match files the conversation there. */
 const ROUTES: { slug: string; match: RegExp }[] = [
-  { slug: "pedidos", match: /\bpedidos?\b|albar[aá]n|\berp\b|\btxt\b|\bdestino|\bl[ií]neas?\b|\b4\d{3}\b|\bclientes?\b/i },
+  { slug: "pedidos", match: /\bpedidos?\b|albar[aá]n|\berp\b|\btxt\b|\bdestino|\bl[ií]neas?\b|\b4\d{3}\b/i },
   { slug: "oportunidades", match: /licitaci|pliego|\bofertas?\b|anuncio|oportunidad|\bexp-?\d+|concurso/i },
   { slug: "emails", match: /correos?\b|e-?mails?\b|gmail/i },
   { slug: "reuniones", match: /reuni[oó]n|reuniones|\bactas?\b|\bacuerdos\b/i },

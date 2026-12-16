@@ -204,9 +204,9 @@ export type Bot = { name: string; kind: string };
 
 /**
  * Inicio: what is waiting for a person, newest first. Each one opens the conversation where Obe asked,
- * in its department's folder. `bots` are the bots working on it, in order: the Correos bot reads the
- * email and passes it to the department's (process) bot, which writes the answer to the system's bot
- * (the AS/400, Synergy).
+ * in its department's folder. `bots` are the bots working on it, in order: the system bots it came
+ * through (Correos, Reuniones), the department's process bot, any other process bot it involves,
+ * and the system the answer is written to (the AS/400, Synergy).
  */
 export const getPending = cache(async () => {
   await ready();
@@ -218,18 +218,30 @@ export const getPending = cache(async () => {
       .leftJoin(s.sessions, eq(s.sessions.decisionId, s.decisions.id))
       .where(isNull(s.decisions.resolution))
       .orderBy(desc(s.decisions.createdAt), asc(s.decisions.id)),
-    db.select().from(s.apps),
+    db.select().from(s.apps).orderBy(asc(s.apps.sort)),
   ]);
   return rows.map((r) => {
     const system = r.decision.payload?.system;
+    const also = apps.filter((a) => r.alsoIn?.includes(a.id)).map((a) => ({ name: a.name, kind: a.kind }));
     const bots: Bot[] = [
-      ...apps.filter((a) => r.alsoIn?.includes(a.id)).map((a) => ({ name: a.name, kind: a.kind })),
+      ...also.filter((b) => b.kind === "sistema"),
       { name: r.app, kind: r.kind },
+      ...also.filter((b) => b.kind !== "sistema"),
       ...(system ? [{ name: system, kind: "sistema" }] : []),
     ];
     return { ...r.decision, sessionId: r.sessionId, app: r.app, bots };
   });
 });
+
+/** System bots without screens of their own (the AS/400, Synergy): the systems decisions write to. */
+export async function getSystems() {
+  await ready();
+  const rows = await db
+    .selectDistinct({ name: sql<string>`${s.decisions.payload}->>'system'` })
+    .from(s.decisions)
+    .where(sql`${s.decisions.payload}->>'system' is not null`);
+  return rows.map((r) => r.name).sort();
+}
 
 /** The plan's weekly AI allowance in dollars (demo figure). */
 export const WEEKLY_ALLOWANCE = 12;

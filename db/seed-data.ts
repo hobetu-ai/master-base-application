@@ -14,8 +14,6 @@ const TABLES = [
   "variables",
   "memories",
   "connections",
-  "initiatives",
-  "tasks",
   "inbox_items",
   "messages",
   "sessions",
@@ -584,7 +582,6 @@ export async function seed(db: DB) {
       body: "Te propongo dos entregas para el próximo mes. ¿Nos confirmas las fechas?",
       summary: "Laura propone dos entregas para el próximo mes y solicita confirmación de las fechas.",
       receivedAt: at(0, "09:42"),
-      showOnHome: true,
     },
     {
       kind: "email",
@@ -602,7 +599,6 @@ export async function seed(db: DB) {
       summary: "El equipo acordó revisar los plazos con compras y responder a los proveedores antes del viernes.",
       nextStep: "Confirmar fechas de entrega.",
       receivedAt: at(-1, "12:00"),
-      showOnHome: true,
     },
     {
       kind: "meeting",
@@ -648,13 +644,6 @@ export async function seed(db: DB) {
       linkHref: mail(mailNorte),
       createdAt: at(0, "08:20"),
     },
-  ]);
-
-  /* Inicio */
-  await db.insert(s.tasks).values([{ title: "Preparar la reunión con compras" }]);
-  await db.insert(s.initiatives).values([
-    { title: "Digitalización de pedidos", done: 3, total: 4, appId: appPedidos.id },
-    { title: "Seguimiento de licitaciones", done: 2, total: 5, appId: appOportunidades.id },
   ]);
 
   /* Ajustes */

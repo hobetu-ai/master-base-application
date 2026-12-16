@@ -234,25 +234,6 @@ export const inboxItems = pgTable("inbox_items", {
   linkLabel: text("link_label"),
   linkHref: text("link_href"),
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
-  showOnHome: boolean("show_on_home").notNull().default(false),
-  archived: boolean("archived").notNull().default(false),
-});
-
-/* ───────────────────────── Home ───────────────────────── */
-
-export const tasks = pgTable("tasks", {
-  id: serial("id").primaryKey(),
-  title: text("title").notNull(),
-  done: boolean("done").notNull().default(false),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-export const initiatives = pgTable("initiatives", {
-  id: serial("id").primaryKey(),
-  title: text("title").notNull(),
-  done: integer("done").notNull(),
-  total: integer("total").notNull(),
-  appId: integer("app_id").notNull().references(() => apps.id),
 });
 
 /* ───────────────────────── Settings data ───────────────────────── */

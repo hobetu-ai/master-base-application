@@ -71,7 +71,11 @@ export async function SessionChat({ id }: { id: number }) {
               <small>{d.counterparty}</small>
               <h3 style={{ margin: "5px 0" }}>{d.amountLabel}</h3>
               <Link href={d.recordHref} className="link">
-                {d.recordKind === "email" ? "Ver el correo" : `Ver en ${session.app?.name ?? "la app"}`}
+                {d.recordKind === "email"
+                  ? "Ver el correo"
+                  : d.recordKind === "meeting"
+                    ? "Ver la reunión"
+                    : `Ver en ${session.app?.name ?? "la app"}`}
                 <ArrowUpRight size={14} />
               </Link>
             </div>

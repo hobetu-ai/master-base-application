@@ -18,7 +18,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## obe. base app: project notes
 
-See README.md for setup and layout. To add a mini-app, follow `../skills/building-mini-apps/SKILL.md`.
+See README.md for setup and layout. To plan a demo, add a mini-app or change Inicio, Obe or the bots, follow the skill in `.claude/skills/building-mini-apps/` (`SKILL.md`, `building.md`, and the calibration log in `calibrations.md`).
 Conventions that are easy to break:
 
 - Cache Components is on. Every database read goes through `lib/data.ts` (which calls `connection()`) and must render inside a `<Suspense>` **within the page**, below the shared layout; a `loading.tsx` is not enough.

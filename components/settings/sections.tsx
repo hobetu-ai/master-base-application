@@ -22,6 +22,7 @@ import {
   getAgent,
   getAgents,
   getApps,
+  getSystems,
   getAreas,
   getConnections,
   getDocuments,
@@ -557,7 +558,37 @@ function Desarrolladores() {
 /* Agent configuration (/ajustes/agentes/[agent]) */
 
 async function AgentConfig({ slug, s }: { slug: string; s: Settings }) {
-  const [agent, apps, connections] = await Promise.all([getAgent(slug), getApps(), getConnections()]);
+  const [agent, apps, connections, systems] = await Promise.all([getAgent(slug), getApps(), getConnections(), getSystems()]);
+  // A department's routine: when its bot runs on its own, and a fold to change it.
+  const routine = (app: (typeof apps)[number]) => (
+    <div key={app.id}>
+      <Pref
+        title={`Obe · ${app.name}`}
+        desc={`${app.routineName} a las ${app.routineTime} / ${app.routinePaused ? "En pausa" : app.routineDays}`}
+      >
+        <ActionButton
+          action={updateRoutine.bind(null, app.id, { paused: !app.routinePaused })}
+          flash={app.routinePaused ? "Rutina reanudada" : "Rutina en pausa"}
+        >
+          {app.routinePaused ? "Reanudar" : "Pausar"}
+        </ActionButton>
+      </Pref>
+      <Fold title={`Editar la rutina de ${app.name}`}>
+        <FieldControl
+          title="Hora de ejecución"
+          type="time"
+          value={app.routineTime}
+          action={setRoutineField.bind(null, app.id, "time")}
+        />
+        <SelectControl
+          title="Frecuencia"
+          options={["Cada día", "De lunes a viernes", "Cada lunes"]}
+          value={app.routineDays}
+          action={setRoutineField.bind(null, app.id, "days")}
+        />
+      </Fold>
+    </div>
+  );
   if (!agent) return <p className="empty">Agente no encontrado.</p>;
 
   return (
@@ -600,35 +631,11 @@ async function AgentConfig({ slug, s }: { slug: string; s: Settings }) {
           </Link>
         </Pref>
       </Box>
-      <Box title="Departamentos">
-        {apps.map((app) => (
-          <div key={app.id}>
-            <Pref
-              title={app.name}
-              desc={`${app.routineName} a las ${app.routineTime} / ${app.routinePaused ? "En pausa" : app.routineDays}`}
-            >
-              <ActionButton
-                action={updateRoutine.bind(null, app.id, { paused: !app.routinePaused })}
-                flash={app.routinePaused ? "Rutina reanudada" : "Rutina en pausa"}
-              >
-                {app.routinePaused ? "Reanudar" : "Pausar"}
-              </ActionButton>
-            </Pref>
-            <Fold title={`Editar la rutina de ${app.name}`}>
-              <FieldControl
-                title="Hora de ejecución"
-                type="time"
-                value={app.routineTime}
-                action={setRoutineField.bind(null, app.id, "time")}
-              />
-              <SelectControl
-                title="Frecuencia"
-                options={["Cada día", "De lunes a viernes", "Cada lunes"]}
-                value={app.routineDays}
-                action={setRoutineField.bind(null, app.id, "days")}
-              />
-            </Fold>
-          </div>
+      <Box title="Bots de proceso">{apps.filter((a) => a.kind === "proceso").map(routine)}</Box>
+      <Box title="Bots de sistema">
+        {apps.filter((a) => a.kind === "sistema").map(routine)}
+        {systems.map((name) => (
+          <Pref key={name} title={`Obe · ${name}`} desc="Escribe en el sistema lo que decides en Inicio" />
         ))}
       </Box>
       <Box title="Con qué">
